@@ -1,0 +1,20 @@
+[package]
+name = "parquetutils-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "parquetutils-cli"
+path = "src/main.rs"
+
+[dependencies]
+parquetutils-core = { path = "../parquetutils-core" }
+clap.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+mimalloc.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

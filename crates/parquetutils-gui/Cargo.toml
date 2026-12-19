@@ -1,0 +1,21 @@
+[package]
+name = "parquetutils-gui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "parquetutils-gui"
+path = "src/main.rs"
+
+[dependencies]
+parquetutils-core = { path = "../parquetutils-core" }
+eframe.workspace = true
+egui.workspace = true
+egui_extras.workspace = true
+rfd.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+clap.workspace = true
+mimalloc.workspace = true
