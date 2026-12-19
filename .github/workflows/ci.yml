@@ -3,11 +3,15 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
 env:
   CARGO_TERM_COLOR: always
+
+permissions:
+  contents: read
 
 jobs:
   test:
@@ -51,20 +55,40 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build release binaries
         run: cargo build --release --workspace --target ${{ matrix.target }}
-      - name: Package binaries (Unix)
-        if: runner.os != 'Windows'
+      - name: Package macOS DMG
+        if: runner.os == 'macOS'
         run: |
-          mkdir -p dist
-          cp "target/${{ matrix.target }}/release/parquetutils-gui" dist/
-          cp "target/${{ matrix.target }}/release/parquetutils-cli" dist/
-      - name: Package binaries (Windows)
+          chmod +x scripts/package-macos.sh
+          ./scripts/package-macos.sh "${{ matrix.target }}"
+      - name: Package Windows EXE and ZIP
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item "target/${{ matrix.target }}/release/parquetutils-gui.exe" dist/
           Copy-Item "target/${{ matrix.target }}/release/parquetutils-cli.exe" dist/
+          Compress-Archive -Path dist/parquetutils-gui.exe, dist/parquetutils-cli.exe -DestinationPath dist/ParquetUtils-windows-x64.zip -Force
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
           path: dist/*
+
+  publish-release:
+    needs: release-build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release delete "$TAG" --yes >/dev/null 2>&1 || true
+          gh release create "$TAG" release-assets/* --title "ParquetUtils $TAG" --generate-notes
