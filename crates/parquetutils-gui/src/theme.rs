@@ -247,35 +247,6 @@ pub fn load_logo_icon() -> Option<egui::IconData> {
     eframe::icon_data::from_png_bytes(ICON_PNG).ok()
 }
 
-pub fn load_logo_texture(ctx: &egui::Context) -> Option<egui::TextureHandle> {
-    let icon = load_logo_icon()?;
-    let color_image = egui::ColorImage::from_rgba_unmultiplied(
-        [icon.width as usize, icon.height as usize],
-        &icon.rgba,
-    );
-    Some(ctx.load_texture("app_icon", color_image, egui::TextureOptions::LINEAR))
-}
-
-pub fn draw_logo_badge(
-    ui: &mut egui::Ui,
-    tex: Option<&egui::TextureHandle>,
-    size: f32,
-    border: Color32,
-) {
-    let Some(texture) = tex else {
-        return;
-    };
-    egui::Frame::new()
-        .stroke(Stroke::new(1.0, border))
-        .corner_radius(CornerRadius::same(6))
-        .show(ui, |ui| {
-            let img = egui::Image::new(texture)
-                .fit_to_exact_size(egui::vec2(size, size))
-                .corner_radius(CornerRadius::same(5));
-            ui.add(img);
-        });
-}
-
 pub fn header_panel_frame(p: &TLogTPalette) -> egui::Frame {
     egui::Frame::new()
         .fill(p.panel)

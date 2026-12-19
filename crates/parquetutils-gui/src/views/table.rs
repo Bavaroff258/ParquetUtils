@@ -241,8 +241,6 @@ fn show_welcome_screen(ui: &mut egui::Ui, app: &mut ParquetUtilsApp, p: &TLogTPa
             .show(ui, |ui| {
                 ui.set_max_width(480.0);
                 ui.vertical_centered(|ui| {
-                    theme::draw_logo_badge(ui, app.logo_tex.as_ref(), 72.0, p.border);
-                    ui.add_space(10.0);
                     ui.label(
                         egui::RichText::new("ParquetUtils")
                             .color(p.brand_navy)

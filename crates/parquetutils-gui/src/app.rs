@@ -129,7 +129,6 @@ pub struct ParquetUtilsApp {
     pub theme_mode: ThemeMode,
     pub font_settings: FontSettings,
     pub show_settings: bool,
-    pub logo_tex: Option<egui::TextureHandle>,
     pub active_tab: MainTab,
     pub files: Vec<FileUiState>,
     pub active_file_idx: Option<usize>,
@@ -151,7 +150,6 @@ impl ParquetUtilsApp {
         let theme_mode = ThemeMode::Light;
         let font_settings = FontSettings::default();
         theme::apply_theme(&cc.egui_ctx, theme_mode, font_settings);
-        let logo_tex = theme::load_logo_texture(&cc.egui_ctx);
 
         let worker = WorkerBridge::new(cc.egui_ctx.clone())
             .map_err(|e| format!("Failed to initialize ParquetUtils engine: {e}"))?;
@@ -162,7 +160,6 @@ impl ParquetUtilsApp {
             theme_mode,
             font_settings,
             show_settings: false,
-            logo_tex,
             active_tab: MainTab::Data,
             files: Vec::new(),
             active_file_idx: None,
@@ -465,7 +462,6 @@ impl eframe::App for ParquetUtilsApp {
             .frame(theme::header_panel_frame(&p))
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    theme::draw_logo_badge(ui, self.logo_tex.as_ref(), 26.0, p.border);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
                         ui.label(
