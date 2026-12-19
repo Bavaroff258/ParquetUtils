@@ -76,6 +76,11 @@ cp "$CLI_BIN" "$DMG_ROOT/parquetutils-cli"
 chmod +x "$DMG_ROOT/parquetutils-cli"
 cp "$CLI_BIN" "$DIST_DIR/parquetutils-cli"
 chmod +x "$DIST_DIR/parquetutils-cli"
+
+# Ad-hoc sign so Apple Silicon Gatekeeper does not treat the bundle as damaged after download.
+codesign --force --deep --sign - "$APP_DIR"
+codesign --force --sign - "$DMG_ROOT/parquetutils-cli"
+
 ln -s /Applications "$DMG_ROOT/Applications"
 
 DMG_PATH="$DIST_DIR/ParquetUtils-macos-arm64.dmg"
