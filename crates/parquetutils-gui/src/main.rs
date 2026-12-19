@@ -92,7 +92,7 @@ fn main() -> eframe::Result {
         let initial_files = args.files.clone();
         let label = renderer_label(renderer).to_string();
         let res = eframe::run_native(
-            "TLogT — ParquetUtils",
+            "ParquetUtils",
             build_native_options(renderer),
             Box::new(move |cc| {
                 app::ParquetUtilsApp::new(cc, label, initial_files)

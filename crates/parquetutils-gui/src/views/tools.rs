@@ -31,7 +31,7 @@ fn show_convert_section(ui: &mut egui::Ui, app: &mut ParquetUtilsApp, p: &TLogTP
     ui.label(
         egui::RichText::new("Conversione CSV ↔ Parquet")
             .color(p.brand_navy)
-            .size(16.0)
+            .size(app.font_settings.ui_size + 2.0)
             .strong(),
     );
     ui.add_space(4.0);
@@ -289,7 +289,7 @@ fn show_merge_section(ui: &mut egui::Ui, app: &mut ParquetUtilsApp, p: &TLogTPal
     ui.label(
         egui::RichText::new("Unisci più Parquet in uno solo (Merge)")
             .color(p.brand_navy)
-            .size(16.0)
+            .size(app.font_settings.ui_size + 2.0)
             .strong(),
     );
     ui.add_space(4.0);

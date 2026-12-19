@@ -9,7 +9,7 @@ use parquetutils_core::progress::ProgressUpdate;
 use parquetutils_core::sql::QueryResult;
 use parquetutils_core::viewer::TableWindow;
 
-use crate::theme::{self, TLogTPalette, ThemeMode};
+use crate::theme::{self, FontSettings, TLogTPalette, ThemeMode};
 use crate::views::table::SelectedCell;
 use crate::views::{metadata, sidebar, sql, table, tools};
 use crate::worker::{OpenFileEntry, WorkerBridge, WorkerEvent, is_csv_path};
@@ -127,6 +127,8 @@ pub struct ParquetUtilsApp {
     pub worker: WorkerBridge,
     pub renderer_label: String,
     pub theme_mode: ThemeMode,
+    pub font_settings: FontSettings,
+    pub show_settings: bool,
     pub logo_tex: Option<egui::TextureHandle>,
     pub active_tab: MainTab,
     pub files: Vec<FileUiState>,
@@ -147,7 +149,8 @@ impl ParquetUtilsApp {
         initial_files: Vec<PathBuf>,
     ) -> Result<Self, String> {
         let theme_mode = ThemeMode::Light;
-        theme::apply_theme(&cc.egui_ctx, theme_mode);
+        let font_settings = FontSettings::default();
+        theme::apply_theme(&cc.egui_ctx, theme_mode, font_settings);
         let logo_tex = theme::load_logo_texture(&cc.egui_ctx);
 
         let worker = WorkerBridge::new(cc.egui_ctx.clone())
@@ -157,6 +160,8 @@ impl ParquetUtilsApp {
             worker,
             renderer_label,
             theme_mode,
+            font_settings,
+            show_settings: false,
             logo_tex,
             active_tab: MainTab::Data,
             files: Vec::new(),
@@ -466,11 +471,11 @@ impl eframe::App for ParquetUtilsApp {
                         ui.label(
                             egui::RichText::new("ParquetUtils")
                                 .color(p.brand_navy)
-                                .size(16.0)
+                                .size(self.font_settings.ui_size + 2.0)
                                 .strong(),
                         );
                         ui.label(
-                            egui::RichText::new("TLogT Data Suite")
+                            egui::RichText::new("Parquet & CSV Suite")
                                 .color(p.accent)
                                 .small()
                                 .strong(),
@@ -503,12 +508,19 @@ impl eframe::App for ParquetUtilsApp {
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui
+                            .button("Impostazioni")
+                            .on_hover_text("Dimensione font e tema grafico")
+                            .clicked()
+                        {
+                            self.show_settings = !self.show_settings;
+                        }
+                        if ui
                             .button(format!("Tema: {}", self.theme_mode.label()))
-                            .on_hover_text("Alterna tra tema TLogT Chiaro e Scuro")
+                            .on_hover_text("Alterna tra tema Chiaro e Scuro")
                             .clicked()
                         {
                             self.theme_mode = self.theme_mode.toggle();
-                            theme::apply_theme(&ctx, self.theme_mode);
+                            theme::apply_theme(&ctx, self.theme_mode, self.font_settings);
                         }
                         let budget = self.worker.budget();
                         ui.label(
@@ -600,5 +612,112 @@ impl eframe::App for ParquetUtilsApp {
             MainTab::Sql => sql::show_sql_console(ui, self),
             MainTab::Tools => tools::show_tools(ui, self),
         });
+
+        self.show_settings_window(&ctx, &p);
+    }
+}
+
+impl ParquetUtilsApp {
+    fn show_settings_window(&mut self, ctx: &egui::Context, p: &TLogTPalette) {
+        if !self.show_settings {
+            return;
+        }
+        let mut open = self.show_settings;
+        let mut changed = false;
+
+        egui::Window::new("Impostazioni Aspetto")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .default_width(340.0)
+            .show(ctx, |ui| {
+                ui.label(egui::RichText::new("Tema").color(p.brand_navy).strong());
+                ui.horizontal(|ui| {
+                    if ui
+                        .radio_value(&mut self.theme_mode, ThemeMode::Light, "Chiaro")
+                        .changed()
+                    {
+                        changed = true;
+                    }
+                    if ui
+                        .radio_value(&mut self.theme_mode, ThemeMode::Dark, "Scuro")
+                        .changed()
+                    {
+                        changed = true;
+                    }
+                });
+
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(6.0);
+
+                ui.label(
+                    egui::RichText::new("Dimensione font App (UI)")
+                        .color(p.brand_navy)
+                        .strong(),
+                );
+                ui.horizontal(|ui| {
+                    if ui.small_button("-").clicked() {
+                        self.font_settings.ui_size = (self.font_settings.ui_size - 1.0).max(11.0);
+                        changed = true;
+                    }
+                    if ui
+                        .add(
+                            egui::Slider::new(&mut self.font_settings.ui_size, 11.0..=22.0)
+                                .step_by(0.5)
+                                .suffix(" px"),
+                        )
+                        .changed()
+                    {
+                        changed = true;
+                    }
+                    if ui.small_button("+").clicked() {
+                        self.font_settings.ui_size = (self.font_settings.ui_size + 1.0).min(22.0);
+                        changed = true;
+                    }
+                });
+
+                ui.add_space(6.0);
+                ui.label(
+                    egui::RichText::new("Dimensione font Visualizzazione (Dati & SQL)")
+                        .color(p.brand_navy)
+                        .strong(),
+                );
+                ui.horizontal(|ui| {
+                    if ui.small_button("-").clicked() {
+                        self.font_settings.view_size =
+                            (self.font_settings.view_size - 1.0).max(10.0);
+                        changed = true;
+                    }
+                    if ui
+                        .add(
+                            egui::Slider::new(&mut self.font_settings.view_size, 10.0..=22.0)
+                                .step_by(0.5)
+                                .suffix(" px"),
+                        )
+                        .changed()
+                    {
+                        changed = true;
+                    }
+                    if ui.small_button("+").clicked() {
+                        self.font_settings.view_size =
+                            (self.font_settings.view_size + 1.0).min(22.0);
+                        changed = true;
+                    }
+                });
+
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Ripristina predefiniti").clicked() {
+                        self.font_settings = FontSettings::default();
+                        changed = true;
+                    }
+                });
+            });
+
+        self.show_settings = open;
+        if changed {
+            theme::apply_theme(ctx, self.theme_mode, self.font_settings);
+        }
     }
 }

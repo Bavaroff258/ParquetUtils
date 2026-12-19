@@ -6,10 +6,11 @@ use crate::worker::FileKind;
 
 pub fn show_sidebar(ui: &mut egui::Ui, app: &mut ParquetUtilsApp) {
     let p = app.palette();
+    let heading_size = app.font_settings.ui_size + 1.0;
     ui.label(
         egui::RichText::new("File Aperti")
             .color(p.brand_navy)
-            .size(15.0)
+            .size(heading_size)
             .strong(),
     );
     ui.separator();
@@ -100,20 +101,27 @@ pub fn show_sidebar(ui: &mut egui::Ui, app: &mut ParquetUtilsApp) {
         return;
     };
 
-    show_schema_panel(ui, active, &p, &mut app.pending_window_refresh);
+    show_schema_panel(
+        ui,
+        active,
+        &p,
+        app.font_settings.ui_size + 1.0,
+        &mut app.pending_window_refresh,
+    );
 }
 
 fn show_schema_panel(
     ui: &mut egui::Ui,
     file: &mut FileUiState,
     p: &TLogTPalette,
+    heading_size: f32,
     needs_refresh: &mut bool,
 ) {
     ui.horizontal(|ui| {
         ui.label(
             egui::RichText::new("Schema Colonne")
                 .color(p.brand_navy)
-                .size(15.0)
+                .size(heading_size)
                 .strong(),
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

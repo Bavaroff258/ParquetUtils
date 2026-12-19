@@ -2,7 +2,7 @@ use egui_extras::{Column, TableBuilder};
 use parquetutils_core::viewer::TableWindow;
 
 use crate::app::{MainTab, ParquetUtilsApp};
-use crate::theme::{self, TLogTPalette};
+use crate::theme::{self, FontSettings, TLogTPalette};
 
 #[derive(Debug, Clone)]
 pub struct SelectedCell {
@@ -13,6 +13,7 @@ pub struct SelectedCell {
 
 pub fn show_data_viewer(ui: &mut egui::Ui, app: &mut ParquetUtilsApp) {
     let p = app.palette();
+    let font_settings = app.font_settings;
     let Some(idx) = app.active_file_idx else {
         show_welcome_screen(ui, app, &p);
         return;
@@ -169,6 +170,7 @@ pub fn show_data_viewer(ui: &mut egui::Ui, app: &mut ParquetUtilsApp) {
             table_height,
             sort_ref,
             &p,
+            font_settings,
         );
         clicked_sort = sort_click;
         selected_cell = cell_click;
@@ -242,9 +244,9 @@ fn show_welcome_screen(ui: &mut egui::Ui, app: &mut ParquetUtilsApp, p: &TLogTPa
                     theme::draw_logo_badge(ui, app.logo_tex.as_ref(), 72.0, p.border);
                     ui.add_space(10.0);
                     ui.label(
-                        egui::RichText::new("TLogT ParquetUtils")
+                        egui::RichText::new("ParquetUtils")
                             .color(p.brand_navy)
-                            .size(22.0)
+                            .size(app.font_settings.ui_size + 8.0)
                             .strong(),
                     );
                     ui.label(
@@ -290,6 +292,7 @@ pub fn render_window_grid(
     max_height: f32,
     active_sort: Option<(&str, bool)>,
     p: &TLogTPalette,
+    fonts: FontSettings,
 ) -> (Option<String>, Option<SelectedCell>) {
     let mut clicked_col = None;
     let mut clicked_cell = None;
@@ -298,6 +301,9 @@ pub fn render_window_grid(
         ui.label(egui::RichText::new("Nessuna colonna visibile.").color(p.text_muted));
         return (None, None);
     }
+
+    let header_h = (fonts.ui_size * 1.85).max(24.0);
+    let row_h = (fonts.view_size * 1.6).max(20.0);
 
     theme::card_frame(p)
         .inner_margin(egui::Margin::same(6))
@@ -317,7 +323,7 @@ pub fn render_window_grid(
                     }
 
                     builder
-                        .header(26.0, |mut header| {
+                        .header(header_h, |mut header| {
                             header.col(|ui| {
                                 ui.label(egui::RichText::new("#").color(p.text_muted).strong());
                             });
@@ -352,7 +358,7 @@ pub fn render_window_grid(
                             }
                         })
                         .body(|body| {
-                            body.rows(21.0, window.rows.len(), |mut row| {
+                            body.rows(row_h, window.rows.len(), |mut row| {
                                 let r_idx = row.index();
                                 let global_row = window.offset + r_idx as u64 + 1;
                                 row.col(|ui| {

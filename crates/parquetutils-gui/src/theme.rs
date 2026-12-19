@@ -1,6 +1,21 @@
 use egui::{Color32, CornerRadius, Stroke, epaint::Shadow};
 
-const LOGO_PNG: &[u8] = include_bytes!("../assets/tlogt_logo.png");
+const ICON_PNG: &[u8] = include_bytes!("../assets/app_icon.png");
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FontSettings {
+    pub ui_size: f32,
+    pub view_size: f32,
+}
+
+impl Default for FontSettings {
+    fn default() -> Self {
+        Self {
+            ui_size: 14.0,
+            view_size: 13.0,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ThemeMode {
@@ -94,7 +109,7 @@ impl TLogTPalette {
     }
 }
 
-pub fn apply_theme(ctx: &egui::Context, mode: ThemeMode) {
+pub fn apply_theme(ctx: &egui::Context, mode: ThemeMode, fonts: FontSettings) {
     let egui_theme = match mode {
         ThemeMode::Light => egui::Theme::Light,
         ThemeMode::Dark => egui::Theme::Dark,
@@ -102,10 +117,31 @@ pub fn apply_theme(ctx: &egui::Context, mode: ThemeMode) {
     let p = TLogTPalette::for_mode(mode);
     let mut style = (*ctx.style_of(egui_theme)).clone();
 
+    style.text_styles.insert(
+        egui::TextStyle::Small,
+        egui::FontId::proportional((fonts.ui_size - 2.5).max(9.0)),
+    );
+    style.text_styles.insert(
+        egui::TextStyle::Body,
+        egui::FontId::proportional(fonts.ui_size),
+    );
+    style.text_styles.insert(
+        egui::TextStyle::Button,
+        egui::FontId::proportional(fonts.ui_size),
+    );
+    style.text_styles.insert(
+        egui::TextStyle::Heading,
+        egui::FontId::proportional(fonts.ui_size + 4.0),
+    );
+    style.text_styles.insert(
+        egui::TextStyle::Monospace,
+        egui::FontId::monospace(fonts.view_size),
+    );
+
     style.spacing.item_spacing = egui::vec2(8.0, 6.0);
     style.spacing.button_padding = egui::vec2(10.0, 5.0);
     style.spacing.window_margin = egui::Margin::same(10);
-    style.spacing.interact_size.y = 24.0;
+    style.spacing.interact_size.y = (fonts.ui_size * 1.7).max(22.0);
 
     let mut visuals = match mode {
         ThemeMode::Light => egui::Visuals::light(),
@@ -208,7 +244,7 @@ pub fn badge(ui: &mut egui::Ui, text: &str, bg: Color32, fg: Color32) {
 }
 
 pub fn load_logo_icon() -> Option<egui::IconData> {
-    eframe::icon_data::from_png_bytes(LOGO_PNG).ok()
+    eframe::icon_data::from_png_bytes(ICON_PNG).ok()
 }
 
 pub fn load_logo_texture(ctx: &egui::Context) -> Option<egui::TextureHandle> {
@@ -217,7 +253,7 @@ pub fn load_logo_texture(ctx: &egui::Context) -> Option<egui::TextureHandle> {
         [icon.width as usize, icon.height as usize],
         &icon.rgba,
     );
-    Some(ctx.load_texture("tlogt_logo", color_image, egui::TextureOptions::LINEAR))
+    Some(ctx.load_texture("app_icon", color_image, egui::TextureOptions::LINEAR))
 }
 
 pub fn draw_logo_badge(
@@ -230,14 +266,12 @@ pub fn draw_logo_badge(
         return;
     };
     egui::Frame::new()
-        .fill(Color32::WHITE)
         .stroke(Stroke::new(1.0, border))
         .corner_radius(CornerRadius::same(6))
-        .inner_margin(egui::Margin::same(2))
         .show(ui, |ui| {
             let img = egui::Image::new(texture)
                 .fit_to_exact_size(egui::vec2(size, size))
-                .corner_radius(CornerRadius::same(4));
+                .corner_radius(CornerRadius::same(5));
             ui.add(img);
         });
 }

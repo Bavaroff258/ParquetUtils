@@ -182,7 +182,15 @@ pub fn show_sql_console(ui: &mut egui::Ui, app: &mut ParquetUtilsApp) {
         })
     .max(140.0);
     if let Some(window) = &app.sql_state.result_window {
-        let (_, cell) = render_window_grid(ui, "sql_result_grid", window, avail, None, &p);
+        let (_, cell) = render_window_grid(
+            ui,
+            "sql_result_grid",
+            window,
+            avail,
+            None,
+            &p,
+            app.font_settings,
+        );
         if let Some(c) = cell {
             app.sql_state.selected_cell = Some(c);
         }

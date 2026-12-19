@@ -7,6 +7,9 @@ use crate::worker::FileKind;
 
 pub fn show_metadata(ui: &mut egui::Ui, app: &ParquetUtilsApp) {
     let p = app.palette();
+    let ui_size = app.font_settings.ui_size;
+    let header_h = (ui_size * 1.75).max(24.0);
+    let row_h = (ui_size * 1.45).max(20.0);
     let Some(file) = app.active_file() else {
         ui.label(
             egui::RichText::new("Apri un file Parquet per ispezionarne i metadati e i RowGroup.")
@@ -68,7 +71,7 @@ pub fn show_metadata(ui: &mut egui::Ui, app: &ParquetUtilsApp) {
         ui.label(
             egui::RichText::new("Colonne (dal Footer O(1))")
                 .color(p.brand_navy)
-                .size(15.0)
+                .size(ui_size + 1.0)
                 .strong(),
         );
         ui.add_space(4.0);
@@ -88,7 +91,7 @@ pub fn show_metadata(ui: &mut egui::Ui, app: &ParquetUtilsApp) {
                     .column(Column::initial(110.0))
                     .column(Column::initial(110.0))
                     .column(Column::remainder())
-                    .header(24.0, |mut h| {
+                    .header(header_h, |mut h| {
                         for title in [
                             "#",
                             "Nome",
@@ -105,7 +108,7 @@ pub fn show_metadata(ui: &mut egui::Ui, app: &ParquetUtilsApp) {
                         }
                     })
                     .body(|body| {
-                        body.rows(20.0, info.columns.len(), |mut row| {
+                        body.rows(row_h, info.columns.len(), |mut row| {
                             let c = &info.columns[row.index()];
                             row.col(|ui| {
                                 ui.label(c.index.to_string());
@@ -145,7 +148,7 @@ pub fn show_metadata(ui: &mut egui::Ui, app: &ParquetUtilsApp) {
         ui.label(
             egui::RichText::new("RowGroups")
                 .color(p.brand_navy)
-                .size(15.0)
+                .size(ui_size + 1.0)
                 .strong(),
         );
         ui.add_space(4.0);
@@ -159,7 +162,7 @@ pub fn show_metadata(ui: &mut egui::Ui, app: &ParquetUtilsApp) {
             .column(Column::initial(120.0))
             .column(Column::initial(120.0))
             .column(Column::remainder())
-            .header(24.0, |mut h| {
+            .header(header_h, |mut h| {
                 for title in [
                     "RG #",
                     "Riga iniziale",
@@ -174,7 +177,7 @@ pub fn show_metadata(ui: &mut egui::Ui, app: &ParquetUtilsApp) {
                 }
             })
             .body(|body| {
-                body.rows(20.0, info.row_groups.len(), |mut row| {
+                body.rows(row_h, info.row_groups.len(), |mut row| {
                     let rg = &info.row_groups[row.index()];
                     row.col(|ui| {
                         ui.label(rg.index.to_string());
