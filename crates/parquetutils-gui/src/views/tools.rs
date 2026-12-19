@@ -9,26 +9,35 @@ use parquetutils_core::format::format_bytes;
 use parquetutils_core::merge::{MergeMode, MergeOptions};
 
 use crate::app::{ConvertDirection, ParquetUtilsApp};
+use crate::theme::{self, TLogTPalette};
 use crate::worker::FileKind;
 
 pub fn show_tools(ui: &mut egui::Ui, app: &mut ParquetUtilsApp) {
+    let p = app.palette();
     egui::ScrollArea::vertical()
         .id_salt("tools_scroll")
         .show(ui, |ui| {
-            show_convert_section(ui, app);
-            ui.add_space(14.0);
-            ui.separator();
-            ui.add_space(10.0);
-            show_merge_section(ui, app);
+            theme::card_frame(&p).show(ui, |ui| {
+                show_convert_section(ui, app, &p);
+            });
+            ui.add_space(12.0);
+            theme::card_frame(&p).show(ui, |ui| {
+                show_merge_section(ui, app, &p);
+            });
         });
 }
 
-fn show_convert_section(ui: &mut egui::Ui, app: &mut ParquetUtilsApp) {
-    ui.heading("Conversione CSV ↔ Parquet");
+fn show_convert_section(ui: &mut egui::Ui, app: &mut ParquetUtilsApp, p: &TLogTPalette) {
+    ui.label(
+        egui::RichText::new("Conversione CSV ↔ Parquet")
+            .color(p.brand_navy)
+            .size(16.0)
+            .strong(),
+    );
     ui.add_space(4.0);
 
     ui.horizontal(|ui| {
-        ui.label("Direzione:");
+        ui.label(egui::RichText::new("Direzione:").color(p.text_muted));
         let r1 = ui.radio_value(
             &mut app.convert_state.direction,
             ConvertDirection::ParquetToCsv,
@@ -64,8 +73,8 @@ fn show_convert_section(ui: &mut egui::Ui, app: &mut ParquetUtilsApp) {
                 ConvertDirection::ParquetToCsv => &["parquet"][..],
                 ConvertDirection::CsvToParquet => &["csv", "tsv", "txt"][..],
             };
-            if let Some(p) = app.pick_open_file("Seleziona file sorgente", exts) {
-                app.set_convert_input(p);
+            if let Some(picked) = app.pick_open_file("Seleziona file sorgente", exts) {
+                app.set_convert_input(picked);
             }
         }
         if let Some(active) = app.active_file() {
@@ -99,14 +108,14 @@ fn show_convert_section(ui: &mut egui::Ui, app: &mut ParquetUtilsApp) {
                 ConvertDirection::ParquetToCsv => ("export.csv", &["csv"][..]),
                 ConvertDirection::CsvToParquet => ("converted.parquet", &["parquet"][..]),
             };
-            if let Some(p) = app.pick_save_file("Scegli destinazione", default_name, exts) {
-                app.convert_state.output_path = Some(p);
+            if let Some(picked) = app.pick_save_file("Scegli destinazione", default_name, exts) {
+                app.convert_state.output_path = Some(picked);
             }
         }
     });
 
     ui.horizontal_wrapped(|ui| {
-        ui.label("Delimitatore:");
+        ui.label(egui::RichText::new("Delimitatore:").color(p.text_muted));
         for (lbl, byte) in [(",", b','), (";", b';'), ("TAB", b'\t'), ("|", b'|')] {
             ui.selectable_value(&mut app.convert_state.delimiter, byte, lbl);
         }
@@ -133,7 +142,7 @@ fn show_convert_section(ui: &mut egui::Ui, app: &mut ParquetUtilsApp) {
                 && app.convert_state.input_path.is_some()
                 && app.convert_state.output_path.is_some();
             if ui
-                .add_enabled(can_run, egui::Button::new("Converti Parquet → CSV"))
+                .add_enabled(can_run, theme::primary_button("Converti Parquet → CSV", p))
                 .clicked()
             {
                 let input = app.convert_state.input_path.clone().unwrap();
@@ -193,7 +202,7 @@ fn show_convert_section(ui: &mut egui::Ui, app: &mut ParquetUtilsApp) {
                     && app.convert_state.input_path.is_some()
                     && app.convert_state.output_path.is_some();
                 if ui
-                    .add_enabled(can_run, egui::Button::new("Converti CSV → Parquet"))
+                    .add_enabled(can_run, theme::primary_button("Converti CSV → Parquet", p))
                     .clicked()
                 {
                     let input = app.convert_state.input_path.clone().unwrap();
@@ -229,7 +238,13 @@ fn show_convert_section(ui: &mut egui::Ui, app: &mut ParquetUtilsApp) {
 
             if !app.convert_state.inferred_columns.is_empty() {
                 ui.add_space(4.0);
-                ui.label(egui::RichText::new("Schema rilevato (puoi forzare i tipi, es. Utf8 per codici con zeri iniziali):").small());
+                ui.label(
+                    egui::RichText::new(
+                        "Schema rilevato (puoi forzare i tipi, es. Utf8 per codici con zeri iniziali):",
+                    )
+                    .small()
+                    .color(p.text_muted),
+                );
                 egui::Frame::group(ui.style()).show(ui, |ui| {
                     egui::ScrollArea::vertical()
                         .id_salt("csv_schema_override")
@@ -270,8 +285,13 @@ fn show_convert_section(ui: &mut egui::Ui, app: &mut ParquetUtilsApp) {
     }
 }
 
-fn show_merge_section(ui: &mut egui::Ui, app: &mut ParquetUtilsApp) {
-    ui.heading("Unisci più Parquet in uno solo (Merge)");
+fn show_merge_section(ui: &mut egui::Ui, app: &mut ParquetUtilsApp, p: &TLogTPalette) {
+    ui.label(
+        egui::RichText::new("Unisci più Parquet in uno solo (Merge)")
+            .color(p.brand_navy)
+            .size(16.0)
+            .strong(),
+    );
     ui.add_space(4.0);
 
     let mut list_changed = false;
@@ -280,9 +300,9 @@ fn show_merge_section(ui: &mut egui::Ui, app: &mut ParquetUtilsApp) {
         if ui.button("+ Aggiungi file Parquet...").clicked()
             && let Some(picked) = app.pick_multiple_parquet("Seleziona file Parquet da unire")
         {
-            for p in picked {
-                if !app.merge_state.inputs.contains(&p) {
-                    app.merge_state.inputs.push(p);
+            for path in picked {
+                if !app.merge_state.inputs.contains(&path) {
+                    app.merge_state.inputs.push(path);
                     list_changed = true;
                 }
             }
@@ -344,7 +364,12 @@ fn show_merge_section(ui: &mut egui::Ui, app: &mut ParquetUtilsApp) {
                 });
         });
     } else {
-        ui.label("Seleziona o trascina almeno 2 file Parquet per analizzarli e unirli.");
+        ui.label(
+            egui::RichText::new(
+                "Seleziona o trascina almeno 2 file Parquet per analizzarli e unirli.",
+            )
+            .color(p.text_muted),
+        );
     }
 
     if list_changed {
@@ -354,17 +379,17 @@ fn show_merge_section(ui: &mut egui::Ui, app: &mut ParquetUtilsApp) {
     if let Some(plan) = &app.merge_state.plan {
         let (banner_color, status_text) = if plan.can_passthrough_row_groups {
             (
-                egui::Color32::from_rgb(70, 190, 110),
+                p.success,
                 "Schemi Parquet identici: Fast Path disponibile (copia RowGroup senza ricompressione)",
             )
         } else if plan.identical_arrow_schema {
             (
-                egui::Color32::from_rgb(100, 180, 230),
+                p.accent,
                 "Schema Arrow identico: streaming re-pack disponibile",
             )
         } else {
             (
-                egui::Color32::from_rgb(230, 175, 65),
+                p.warning,
                 "Schemi diversi: allineamento automatico per nome colonna (valori mancanti = NULL)",
             )
         };
@@ -374,18 +399,21 @@ fn show_merge_section(ui: &mut egui::Ui, app: &mut ParquetUtilsApp) {
                 .color(banner_color)
                 .strong(),
         );
-        ui.label(format!(
-            "Totale stimato: {} file | {} righe | {} input | {} colonne nello schema finale",
-            plan.files.len(),
-            plan.total_rows,
-            format_bytes(plan.total_input_bytes),
-            plan.unified_schema.fields().len()
-        ));
+        ui.label(
+            egui::RichText::new(format!(
+                "Totale stimato: {} file · {} righe · {} input · {} colonne nello schema finale",
+                plan.files.len(),
+                plan.total_rows,
+                format_bytes(plan.total_input_bytes),
+                plan.unified_schema.fields().len()
+            ))
+            .color(p.text_muted),
+        );
 
         if !plan.conflicts.is_empty() {
             ui.label(
                 egui::RichText::new("Attenzione — conflitti di tipo convertiti a Utf8:")
-                    .color(egui::Color32::from_rgb(230, 175, 65)),
+                    .color(p.warning),
             );
             for c in &plan.conflicts {
                 ui.label(format!(
@@ -397,7 +425,7 @@ fn show_merge_section(ui: &mut egui::Ui, app: &mut ParquetUtilsApp) {
     }
 
     ui.horizontal_wrapped(|ui| {
-        ui.label("Modalità:");
+        ui.label(egui::RichText::new("Modalità:").color(p.text_muted));
         for (lbl, mode) in [
             ("Auto", MergeMode::Auto),
             ("Fast Pass-Through", MergeMode::FastPassThrough),
@@ -439,10 +467,10 @@ fn show_merge_section(ui: &mut egui::Ui, app: &mut ParquetUtilsApp) {
                 .interactive(false),
         );
         if ui.button("Salva come...").clicked()
-            && let Some(p) =
+            && let Some(picked) =
                 app.pick_save_file("Salva Parquet unito", "merged.parquet", &["parquet"])
         {
-            app.merge_state.output_path = Some(p);
+            app.merge_state.output_path = Some(picked);
         }
     });
 
@@ -451,7 +479,7 @@ fn show_merge_section(ui: &mut egui::Ui, app: &mut ParquetUtilsApp) {
         !busy && app.merge_state.inputs.len() >= 2 && app.merge_state.output_path.is_some();
 
     if ui
-        .add_enabled(can_merge, egui::Button::new("Unisci Parquet"))
+        .add_enabled(can_merge, theme::primary_button("Unisci Parquet", p))
         .clicked()
     {
         let inputs: Vec<PathBuf> = app.merge_state.inputs.clone();

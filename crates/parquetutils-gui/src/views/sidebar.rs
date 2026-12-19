@@ -1,14 +1,26 @@
 use parquetutils_core::format::format_bytes;
 
 use crate::app::{FileUiState, ParquetUtilsApp};
+use crate::theme::{self, TLogTPalette};
 use crate::worker::FileKind;
 
 pub fn show_sidebar(ui: &mut egui::Ui, app: &mut ParquetUtilsApp) {
-    ui.heading("File Aperti");
+    let p = app.palette();
+    ui.label(
+        egui::RichText::new("File Aperti")
+            .color(p.brand_navy)
+            .size(15.0)
+            .strong(),
+    );
     ui.separator();
 
     if app.files.is_empty() {
-        ui.label("Nessun file aperto.\nUsa \"+ Apri File\" o trascina file Parquet/CSV qui.");
+        ui.label(
+            egui::RichText::new(
+                "Nessun file aperto.\nUsa \"+ Apri File...\" o trascina file Parquet/CSV qui.",
+            )
+            .color(p.text_muted),
+        );
         return;
     }
 
@@ -17,34 +29,58 @@ pub fn show_sidebar(ui: &mut egui::Ui, app: &mut ParquetUtilsApp) {
 
     egui::ScrollArea::vertical()
         .id_salt("sidebar_files")
-        .max_height(180.0)
+        .max_height(190.0)
         .show(ui, |ui| {
             for (idx, file) in app.files.iter().enumerate() {
                 let selected = app.active_file_idx == Some(idx);
-                ui.horizontal(|ui| {
-                    let kind_tag = match &file.entry.kind {
-                        FileKind::Parquet(_) => "PQ",
-                        FileKind::Csv => "CSV",
-                    };
-                    let label = format!("[{kind_tag}] {}", file.entry.display_name);
-                    if ui.selectable_label(selected, label).clicked() {
-                        to_select = Some(idx);
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.small_button("×").on_hover_text("Chiudi file").clicked() {
-                            to_close = Some(idx);
-                        }
+                let row_fill = if selected {
+                    p.selection_bg
+                } else {
+                    egui::Color32::TRANSPARENT
+                };
+                egui::Frame::new()
+                    .fill(row_fill)
+                    .corner_radius(egui::CornerRadius::same(6))
+                    .inner_margin(egui::Margin::symmetric(6, 4))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            match &file.entry.kind {
+                                FileKind::Parquet(_) => {
+                                    theme::badge(ui, "PQ", p.pq_badge_bg, p.pq_badge_fg);
+                                }
+                                FileKind::Csv => {
+                                    theme::badge(ui, "CSV", p.csv_badge_bg, p.csv_badge_fg);
+                                }
+                            }
+                            if ui
+                                .selectable_label(
+                                    selected,
+                                    egui::RichText::new(&file.entry.display_name).strong(),
+                                )
+                                .clicked()
+                            {
+                                to_select = Some(idx);
+                            }
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if ui.small_button("×").on_hover_text("Chiudi file").clicked()
+                                    {
+                                        to_close = Some(idx);
+                                    }
+                                },
+                            );
+                        });
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "SQL: {} · {}",
+                                file.entry.sql_table,
+                                format_bytes(file.entry.file_size_bytes)
+                            ))
+                            .small()
+                            .color(p.text_muted),
+                        );
                     });
-                });
-                ui.label(
-                    egui::RichText::new(format!(
-                        "  SQL: {} | {}",
-                        file.entry.sql_table,
-                        format_bytes(file.entry.file_size_bytes)
-                    ))
-                    .small()
-                    .weak(),
-                );
             }
         });
 
@@ -64,12 +100,22 @@ pub fn show_sidebar(ui: &mut egui::Ui, app: &mut ParquetUtilsApp) {
         return;
     };
 
-    show_schema_panel(ui, active, &mut app.pending_window_refresh);
+    show_schema_panel(ui, active, &p, &mut app.pending_window_refresh);
 }
 
-fn show_schema_panel(ui: &mut egui::Ui, file: &mut FileUiState, needs_refresh: &mut bool) {
+fn show_schema_panel(
+    ui: &mut egui::Ui,
+    file: &mut FileUiState,
+    p: &TLogTPalette,
+    needs_refresh: &mut bool,
+) {
     ui.horizontal(|ui| {
-        ui.heading("Schema Colonne");
+        ui.label(
+            egui::RichText::new("Schema Colonne")
+                .color(p.brand_navy)
+                .size(15.0)
+                .strong(),
+        );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui.small_button("Nessuna").clicked() {
                 file.visible_cols.fill(false);
@@ -83,7 +129,7 @@ fn show_schema_panel(ui: &mut egui::Ui, file: &mut FileUiState, needs_refresh: &
     });
     ui.label(
         egui::RichText::new(format!(
-            "{} colonne | {} righe",
+            "{} colonne · {} righe",
             file.entry.schema.fields().len(),
             file.entry
                 .total_rows
@@ -91,7 +137,7 @@ fn show_schema_panel(ui: &mut egui::Ui, file: &mut FileUiState, needs_refresh: &
                 .unwrap_or_else(|| "CSV".into())
         ))
         .small()
-        .weak(),
+        .color(p.text_muted),
     );
     ui.separator();
 
@@ -112,7 +158,7 @@ fn show_schema_panel(ui: &mut egui::Ui, file: &mut FileUiState, needs_refresh: &
                         ui.label(
                             egui::RichText::new(format!("{}", field.data_type()))
                                 .small()
-                                .weak(),
+                                .color(p.text_muted),
                         );
                     });
                 });

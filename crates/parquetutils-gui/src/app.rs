@@ -9,6 +9,7 @@ use parquetutils_core::progress::ProgressUpdate;
 use parquetutils_core::sql::QueryResult;
 use parquetutils_core::viewer::TableWindow;
 
+use crate::theme::{self, TLogTPalette, ThemeMode};
 use crate::views::table::SelectedCell;
 use crate::views::{metadata, sidebar, sql, table, tools};
 use crate::worker::{OpenFileEntry, WorkerBridge, WorkerEvent, is_csv_path};
@@ -125,6 +126,8 @@ impl Default for MergeUiState {
 pub struct ParquetUtilsApp {
     pub worker: WorkerBridge,
     pub renderer_label: String,
+    pub theme_mode: ThemeMode,
+    pub logo_tex: Option<egui::TextureHandle>,
     pub active_tab: MainTab,
     pub files: Vec<FileUiState>,
     pub active_file_idx: Option<usize>,
@@ -143,12 +146,18 @@ impl ParquetUtilsApp {
         renderer_label: String,
         initial_files: Vec<PathBuf>,
     ) -> Result<Self, String> {
+        let theme_mode = ThemeMode::Light;
+        theme::apply_theme(&cc.egui_ctx, theme_mode);
+        let logo_tex = theme::load_logo_texture(&cc.egui_ctx);
+
         let worker = WorkerBridge::new(cc.egui_ctx.clone())
             .map_err(|e| format!("Failed to initialize ParquetUtils engine: {e}"))?;
 
         let mut app = Self {
             worker,
             renderer_label,
+            theme_mode,
+            logo_tex,
             active_tab: MainTab::Data,
             files: Vec::new(),
             active_file_idx: None,
@@ -166,6 +175,10 @@ impl ParquetUtilsApp {
         }
 
         Ok(app)
+    }
+
+    pub fn palette(&self) -> TLogTPalette {
+        TLogTPalette::for_mode(self.theme_mode)
     }
 
     pub fn active_file(&self) -> Option<&FileUiState> {
@@ -441,98 +454,141 @@ impl eframe::App for ParquetUtilsApp {
             self.request_active_window();
         }
 
-        egui::Panel::top("top_bar").show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.heading("ParquetUtils");
-                ui.separator();
+        let p = self.palette();
 
-                if ui.button("+ Apri File...").clicked()
-                    && let Some(paths) = self
-                        .pick_multiple_files("Apri file Parquet o CSV", &["parquet", "csv", "tsv"])
-                {
-                    self.open_paths(paths);
-                }
+        egui::Panel::top("top_bar")
+            .frame(theme::header_panel_frame(&p))
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    theme::draw_logo_badge(ui, self.logo_tex.as_ref(), 26.0, p.border);
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        ui.label(
+                            egui::RichText::new("ParquetUtils")
+                                .color(p.brand_navy)
+                                .size(16.0)
+                                .strong(),
+                        );
+                        ui.label(
+                            egui::RichText::new("TLogT Data Suite")
+                                .color(p.accent)
+                                .small()
+                                .strong(),
+                        );
+                    });
+                    ui.separator();
 
-                ui.separator();
-                ui.selectable_value(&mut self.active_tab, MainTab::Data, "Dati");
-                ui.selectable_value(&mut self.active_tab, MainTab::Metadata, "Metadati");
-                ui.selectable_value(&mut self.active_tab, MainTab::Sql, "Console SQL");
-                ui.selectable_value(&mut self.active_tab, MainTab::Tools, "Converti & Unisci");
-
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let budget = self.worker.budget();
-                    ui.label(
-                        egui::RichText::new(format!(
-                            "{} | Pool: {} | Thread: {}",
-                            self.renderer_label,
-                            format_bytes(budget.spill_pool_bytes as u64),
-                            budget.target_partitions
-                        ))
-                        .small()
-                        .weak(),
-                    );
-                });
-            });
-
-            if let Some(p) = &self.progress {
-                ui.separator();
-                ui.horizontal(|ui| {
-                    let frac = p
-                        .total_rows
-                        .filter(|&t| t > 0)
-                        .map(|t| (p.rows_processed as f32 / t as f32).clamp(0.0, 1.0));
-                    let label = format!(
-                        "{}{} — {} righe ({:.0} righe/s)",
-                        p.stage,
-                        p.current_file
-                            .as_ref()
-                            .map(|f| format!(" [{f}]"))
-                            .unwrap_or_default(),
-                        p.rows_processed,
-                        p.rows_per_sec
-                    );
-                    if let Some(f) = frac {
-                        ui.add(egui::ProgressBar::new(f).text(label).desired_width(420.0));
-                    } else {
-                        ui.spinner();
-                        ui.label(label);
+                    if ui
+                        .add(theme::primary_button("+ Apri File...", &p))
+                        .clicked()
+                        && let Some(paths) = self.pick_multiple_files(
+                            "Apri file Parquet o CSV",
+                            &["parquet", "csv", "tsv"],
+                        )
+                    {
+                        self.open_paths(paths);
                     }
-                    if ui.button("Annulla").clicked() {
-                        self.worker.cancel_active();
-                    }
-                });
-            } else if self.worker.has_active_job() {
-                ui.separator();
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label("Elaborazione in corso...");
-                    if ui.button("Annulla").clicked() {
-                        self.worker.cancel_active();
-                    }
-                });
-            }
-        });
 
-        if let Some((is_err, msg)) = self.status_banner.clone() {
-            egui::Panel::bottom("status_bar").show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    let color = if is_err {
-                        egui::Color32::from_rgb(235, 95, 95)
-                    } else {
-                        egui::Color32::from_rgb(95, 200, 130)
-                    };
-                    ui.colored_label(color, msg);
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.small_button("×").clicked() {
-                            self.status_banner = None;
+                    ui.separator();
+                    for (tab, label) in [
+                        (MainTab::Data, "Dati"),
+                        (MainTab::Metadata, "Metadati"),
+                        (MainTab::Sql, "Console SQL"),
+                        (MainTab::Tools, "Converti & Unisci"),
+                    ] {
+                        if theme::tab_button(ui, self.active_tab == tab, label, &p).clicked() {
+                            self.active_tab = tab;
                         }
+                    }
+
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .button(format!("Tema: {}", self.theme_mode.label()))
+                            .on_hover_text("Alterna tra tema TLogT Chiaro e Scuro")
+                            .clicked()
+                        {
+                            self.theme_mode = self.theme_mode.toggle();
+                            theme::apply_theme(&ctx, self.theme_mode);
+                        }
+                        let budget = self.worker.budget();
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "{} | Pool: {} | Thread: {}",
+                                self.renderer_label,
+                                format_bytes(budget.spill_pool_bytes as u64),
+                                budget.target_partitions
+                            ))
+                            .small()
+                            .color(p.text_muted),
+                        );
                     });
                 });
+
+                if let Some(prog) = &self.progress {
+                    ui.add_space(4.0);
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        let frac = prog
+                            .total_rows
+                            .filter(|&t| t > 0)
+                            .map(|t| (prog.rows_processed as f32 / t as f32).clamp(0.0, 1.0));
+                        let label = format!(
+                            "{}{} — {} righe ({:.0} righe/s)",
+                            prog.stage,
+                            prog.current_file
+                                .as_ref()
+                                .map(|f| format!(" [{f}]"))
+                                .unwrap_or_default(),
+                            prog.rows_processed,
+                            prog.rows_per_sec
+                        );
+                        if let Some(f) = frac {
+                            ui.add(
+                                egui::ProgressBar::new(f)
+                                    .fill(p.accent)
+                                    .text(label)
+                                    .desired_width(420.0),
+                            );
+                        } else {
+                            ui.spinner();
+                            ui.label(label);
+                        }
+                        if ui.button("Annulla").clicked() {
+                            self.worker.cancel_active();
+                        }
+                    });
+                } else if self.worker.has_active_job() {
+                    ui.add_space(4.0);
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label("Elaborazione in corso...");
+                        if ui.button("Annulla").clicked() {
+                            self.worker.cancel_active();
+                        }
+                    });
+                }
             });
+
+        if let Some((is_err, msg)) = self.status_banner.clone() {
+            egui::Panel::bottom("status_bar")
+                .frame(theme::header_panel_frame(&p))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        let color = if is_err { p.danger } else { p.success };
+                        ui.colored_label(color, msg);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.small_button("×").clicked() {
+                                self.status_banner = None;
+                            }
+                        });
+                    });
+                });
         }
 
         egui::Panel::left("sidebar")
-            .default_size(240.0)
+            .frame(theme::sidebar_panel_frame(&p))
+            .default_size(255.0)
             .resizable(true)
             .show(ui, |ui| {
                 sidebar::show_sidebar(ui, self);

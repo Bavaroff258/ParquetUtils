@@ -1,12 +1,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use clap::{Parser, ValueEnum};
 use eframe::{NativeOptions, Renderer};
 use mimalloc::MiMalloc;
 
 mod app;
+mod theme;
 mod views;
 mod worker;
 
@@ -66,11 +68,15 @@ fn renderer_label(renderer: Renderer) -> &'static str {
 }
 
 fn build_native_options(renderer: Renderer) -> NativeOptions {
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_inner_size([1280.0, 820.0])
+        .with_min_inner_size([860.0, 540.0])
+        .with_drag_and_drop(true);
+    if let Some(icon) = theme::load_logo_icon() {
+        viewport = viewport.with_icon(Arc::new(icon));
+    }
     let mut opts = NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1280.0, 820.0])
-            .with_min_inner_size([860.0, 540.0])
-            .with_drag_and_drop(true),
+        viewport,
         ..Default::default()
     };
     opts.renderer = renderer;
@@ -86,7 +92,7 @@ fn main() -> eframe::Result {
         let initial_files = args.files.clone();
         let label = renderer_label(renderer).to_string();
         let res = eframe::run_native(
-            "ParquetUtils",
+            "TLogT — ParquetUtils",
             build_native_options(renderer),
             Box::new(move |cc| {
                 app::ParquetUtilsApp::new(cc, label, initial_files)
