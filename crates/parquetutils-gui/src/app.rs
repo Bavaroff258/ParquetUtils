@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
+use parquetutils_core::HardwareBudget;
 use parquetutils_core::arrow::datatypes::DataType;
 use parquetutils_core::convert::ParquetCompression;
 use parquetutils_core::format::format_bytes;
@@ -9,6 +10,7 @@ use parquetutils_core::progress::ProgressUpdate;
 use parquetutils_core::sql::QueryResult;
 use parquetutils_core::viewer::TableWindow;
 
+use crate::settings::{AppSettings, RendererPref};
 use crate::theme::{self, FontSettings, TLogTPalette, ThemeMode};
 use crate::views::table::SelectedCell;
 use crate::views::{metadata, sidebar, sql, table, tools};
@@ -126,8 +128,14 @@ impl Default for MergeUiState {
 pub struct ParquetUtilsApp {
     pub worker: WorkerBridge,
     pub renderer_label: String,
+    pub active_renderer: eframe::Renderer,
     pub theme_mode: ThemeMode,
     pub font_settings: FontSettings,
+    pub renderer_pref: RendererPref,
+    pub pool_auto: bool,
+    pub pool_mib_input: usize,
+    pub threads_auto: bool,
+    pub threads_input: usize,
     pub show_settings: bool,
     pub active_tab: MainTab,
     pub files: Vec<FileUiState>,
@@ -145,20 +153,34 @@ impl ParquetUtilsApp {
     pub fn new(
         cc: &eframe::CreationContext<'_>,
         renderer_label: String,
+        active_renderer: eframe::Renderer,
+        saved: AppSettings,
         initial_files: Vec<PathBuf>,
     ) -> Result<Self, String> {
-        let theme_mode = ThemeMode::Light;
-        let font_settings = FontSettings::default();
+        let theme_mode = saved.theme;
+        let font_settings = saved.fonts;
         theme::apply_theme(&cc.egui_ctx, theme_mode, font_settings);
 
-        let worker = WorkerBridge::new(cc.egui_ctx.clone())
+        let budget = HardwareBudget::with_overrides(saved.pool_mib, saved.threads);
+        let pool_auto = saved.pool_mib.is_none();
+        let pool_mib_input = (budget.spill_pool_bytes / (1024 * 1024)).max(256);
+        let threads_auto = saved.threads.is_none();
+        let threads_input = budget.target_partitions.max(1);
+
+        let worker = WorkerBridge::new(cc.egui_ctx.clone(), budget)
             .map_err(|e| format!("Failed to initialize ParquetUtils engine: {e}"))?;
 
         let mut app = Self {
             worker,
             renderer_label,
+            active_renderer,
             theme_mode,
             font_settings,
+            renderer_pref: saved.renderer,
+            pool_auto,
+            pool_mib_input,
+            threads_auto,
+            threads_input,
             show_settings: false,
             active_tab: MainTab::Data,
             files: Vec::new(),
@@ -517,6 +539,7 @@ impl eframe::App for ParquetUtilsApp {
                         {
                             self.theme_mode = self.theme_mode.toggle();
                             theme::apply_theme(&ctx, self.theme_mode, self.font_settings);
+                            self.save_settings();
                         }
                         let budget = self.worker.budget();
                         ui.label(
@@ -614,18 +637,79 @@ impl eframe::App for ParquetUtilsApp {
 }
 
 impl ParquetUtilsApp {
+    fn current_settings(&self) -> AppSettings {
+        AppSettings {
+            theme: self.theme_mode,
+            fonts: self.font_settings,
+            renderer: self.renderer_pref,
+            pool_mib: (!self.pool_auto).then_some(self.pool_mib_input),
+            threads: (!self.threads_auto).then_some(self.threads_input),
+        }
+    }
+
+    fn save_settings(&self) {
+        self.current_settings().save();
+    }
+
+    fn apply_engine_settings(&mut self) {
+        let pool_mib = (!self.pool_auto).then_some(self.pool_mib_input);
+        let threads = (!self.threads_auto).then_some(self.threads_input);
+        let budget = HardwareBudget::with_overrides(pool_mib, threads);
+        let entries: Vec<OpenFileEntry> = self.files.iter().map(|f| f.entry.clone()).collect();
+        match self.worker.reconfigure(budget.clone(), &entries) {
+            Ok(()) => {
+                self.pool_mib_input = (budget.spill_pool_bytes / (1024 * 1024)).max(256);
+                self.threads_input = budget.target_partitions;
+                self.save_settings();
+                self.status_banner = Some((
+                    false,
+                    format!(
+                        "Motore aggiornato: Pool {} | Thread: {}",
+                        format_bytes(budget.spill_pool_bytes as u64),
+                        budget.target_partitions
+                    ),
+                ));
+            }
+            Err(err) => {
+                self.status_banner = Some((true, err.to_string()));
+            }
+        }
+    }
+
+    fn renderer_requires_restart(&self) -> bool {
+        let target = match self.renderer_pref {
+            RendererPref::Glow => eframe::Renderer::Glow,
+            RendererPref::Wgpu => eframe::Renderer::Wgpu,
+            RendererPref::Auto => {
+                if cfg!(target_os = "windows") {
+                    eframe::Renderer::Glow
+                } else {
+                    eframe::Renderer::Wgpu
+                }
+            }
+        };
+        target != self.active_renderer
+    }
+
     fn show_settings_window(&mut self, ctx: &egui::Context, p: &TLogTPalette) {
         if !self.show_settings {
             return;
         }
         let mut open = self.show_settings;
-        let mut changed = false;
+        let mut ui_changed = false;
+        let mut apply_engine = false;
+        let mut restart_now = false;
 
-        egui::Window::new("Impostazioni Aspetto")
+        let max_ram_mib =
+            ((self.worker.budget().total_ram_bytes / (1024 * 1024)) as usize).max(512);
+        let max_cpus = self.worker.budget().logical_cpus.clamp(1, 64);
+        let busy = self.worker.has_active_job();
+
+        egui::Window::new("Impostazioni")
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
-            .default_width(340.0)
+            .default_width(380.0)
             .show(ctx, |ui| {
                 ui.label(egui::RichText::new("Tema").color(p.brand_navy).strong());
                 ui.horizontal(|ui| {
@@ -633,20 +717,17 @@ impl ParquetUtilsApp {
                         .radio_value(&mut self.theme_mode, ThemeMode::Light, "Chiaro")
                         .changed()
                     {
-                        changed = true;
+                        ui_changed = true;
                     }
                     if ui
                         .radio_value(&mut self.theme_mode, ThemeMode::Dark, "Scuro")
                         .changed()
                     {
-                        changed = true;
+                        ui_changed = true;
                     }
                 });
 
-                ui.add_space(8.0);
-                ui.separator();
                 ui.add_space(6.0);
-
                 ui.label(
                     egui::RichText::new("Dimensione font App (UI)")
                         .color(p.brand_navy)
@@ -655,7 +736,7 @@ impl ParquetUtilsApp {
                 ui.horizontal(|ui| {
                     if ui.small_button("-").clicked() {
                         self.font_settings.ui_size = (self.font_settings.ui_size - 1.0).max(11.0);
-                        changed = true;
+                        ui_changed = true;
                     }
                     if ui
                         .add(
@@ -665,15 +746,15 @@ impl ParquetUtilsApp {
                         )
                         .changed()
                     {
-                        changed = true;
+                        ui_changed = true;
                     }
                     if ui.small_button("+").clicked() {
                         self.font_settings.ui_size = (self.font_settings.ui_size + 1.0).min(22.0);
-                        changed = true;
+                        ui_changed = true;
                     }
                 });
 
-                ui.add_space(6.0);
+                ui.add_space(4.0);
                 ui.label(
                     egui::RichText::new("Dimensione font Visualizzazione (Dati & SQL)")
                         .color(p.brand_navy)
@@ -683,7 +764,7 @@ impl ParquetUtilsApp {
                     if ui.small_button("-").clicked() {
                         self.font_settings.view_size =
                             (self.font_settings.view_size - 1.0).max(10.0);
-                        changed = true;
+                        ui_changed = true;
                     }
                     if ui
                         .add(
@@ -693,27 +774,137 @@ impl ParquetUtilsApp {
                         )
                         .changed()
                     {
-                        changed = true;
+                        ui_changed = true;
                     }
                     if ui.small_button("+").clicked() {
                         self.font_settings.view_size =
                             (self.font_settings.view_size + 1.0).min(22.0);
-                        changed = true;
+                        ui_changed = true;
                     }
                 });
 
-                ui.add_space(10.0);
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(6.0);
+
+                ui.label(
+                    egui::RichText::new("Motore & Prestazioni")
+                        .color(p.brand_navy)
+                        .strong(),
+                );
+
                 ui.horizontal(|ui| {
+                    if ui.checkbox(&mut self.pool_auto, "Pool RAM Auto").changed() && self.pool_auto
+                    {
+                        let auto_b = HardwareBudget::detect();
+                        self.pool_mib_input = (auto_b.spill_pool_bytes / (1024 * 1024)).max(256);
+                    }
+                    ui.add_enabled(
+                        !self.pool_auto,
+                        egui::Slider::new(&mut self.pool_mib_input, 256..=max_ram_mib)
+                            .suffix(" MiB"),
+                    );
+                });
+                ui.label(
+                    egui::RichText::new(format!(
+                        "Limite spill DataFusion: {:.2} GiB (RAM fisica: {})",
+                        self.pool_mib_input as f64 / 1024.0,
+                        format_bytes(self.worker.budget().total_ram_bytes)
+                    ))
+                    .small()
+                    .color(p.text_muted),
+                );
+
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    if ui.checkbox(&mut self.threads_auto, "Thread Auto").changed()
+                        && self.threads_auto
+                    {
+                        let auto_b = HardwareBudget::detect();
+                        self.threads_input = auto_b.target_partitions;
+                    }
+                    ui.add_enabled(
+                        !self.threads_auto,
+                        egui::Slider::new(&mut self.threads_input, 1..=max_cpus),
+                    );
+                });
+
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.label("Renderer grafico:");
+                    egui::ComboBox::from_id_salt("renderer_pref_combo")
+                        .width(180.0)
+                        .selected_text(self.renderer_pref.label())
+                        .show_ui(ui, |ui| {
+                            for pref in [RendererPref::Auto, RendererPref::Glow, RendererPref::Wgpu]
+                            {
+                                if ui
+                                    .selectable_value(&mut self.renderer_pref, pref, pref.label())
+                                    .changed()
+                                {
+                                    self.save_settings();
+                                }
+                            }
+                        });
+                });
+
+                if self.renderer_requires_restart() {
+                    ui.label(
+                        egui::RichText::new("Il cambio di renderer richiede il riavvio dell'app.")
+                            .small()
+                            .color(p.warning),
+                    );
+                }
+
+                ui.add_space(10.0);
+                ui.horizontal_wrapped(|ui| {
+                    if ui
+                        .add_enabled(!busy, theme::primary_button("Applica Pool e Thread", p))
+                        .on_hover_text("Applica subito i limiti RAM e thread senza riavviare")
+                        .clicked()
+                    {
+                        apply_engine = true;
+                    }
+                    if self.renderer_requires_restart()
+                        && ui
+                            .add_enabled(!busy, egui::Button::new("Salva e Riavvia"))
+                            .clicked()
+                    {
+                        restart_now = true;
+                    }
                     if ui.button("Ripristina predefiniti").clicked() {
+                        self.theme_mode = ThemeMode::Light;
                         self.font_settings = FontSettings::default();
-                        changed = true;
+                        self.renderer_pref = RendererPref::Auto;
+                        self.pool_auto = true;
+                        self.threads_auto = true;
+                        let auto_b = HardwareBudget::detect();
+                        self.pool_mib_input = (auto_b.spill_pool_bytes / (1024 * 1024)).max(256);
+                        self.threads_input = auto_b.target_partitions;
+                        ui_changed = true;
+                        if !busy {
+                            apply_engine = true;
+                        }
                     }
                 });
             });
 
         self.show_settings = open;
-        if changed {
+        if ui_changed {
             theme::apply_theme(ctx, self.theme_mode, self.font_settings);
+            self.save_settings();
+        }
+        if apply_engine {
+            self.apply_engine_settings();
+        }
+        if restart_now {
+            self.save_settings();
+            if let Ok(exe) = std::env::current_exe() {
+                let paths = self.open_file_paths();
+                if std::process::Command::new(exe).args(paths).spawn().is_ok() {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            }
         }
     }
 }

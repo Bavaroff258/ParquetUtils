@@ -8,9 +8,12 @@ use eframe::{NativeOptions, Renderer};
 use mimalloc::MiMalloc;
 
 mod app;
+mod settings;
 mod theme;
 mod views;
 mod worker;
+
+use settings::{AppSettings, RendererPref};
 
 #[global_allocator]
 static GLOBAL: MiMalloc = MiMalloc;
@@ -22,6 +25,16 @@ enum RendererArg {
     Wgpu,
 }
 
+impl From<RendererArg> for RendererPref {
+    fn from(value: RendererArg) -> Self {
+        match value {
+            RendererArg::Auto => Self::Auto,
+            RendererArg::Glow => Self::Glow,
+            RendererArg::Wgpu => Self::Wgpu,
+        }
+    }
+}
+
 #[derive(Parser)]
 #[command(
     name = "parquetutils-gui",
@@ -29,19 +42,19 @@ enum RendererArg {
     about = "ParquetUtils desktop viewer, SQL console, CSV converter and merger"
 )]
 struct GuiArgs {
-    /// Graphics renderer backend (`auto` uses glow+wgpu fallback on Windows, wgpu Metal+glow fallback on macOS)
-    #[arg(long, value_enum, default_value_t = RendererArg::Auto)]
-    renderer: RendererArg,
+    /// Graphics renderer backend override (`auto` uses glow+wgpu fallback on Windows, wgpu Metal+glow fallback on macOS)
+    #[arg(long, value_enum)]
+    renderer: Option<RendererArg>,
 
     /// Optional Parquet or CSV files to open immediately on startup
     files: Vec<PathBuf>,
 }
 
-fn renderer_order(choice: RendererArg) -> Vec<Renderer> {
+fn renderer_order(choice: RendererPref) -> Vec<Renderer> {
     match choice {
-        RendererArg::Glow => vec![Renderer::Glow],
-        RendererArg::Wgpu => vec![Renderer::Wgpu],
-        RendererArg::Auto => {
+        RendererPref::Glow => vec![Renderer::Glow],
+        RendererPref::Wgpu => vec![Renderer::Wgpu],
+        RendererPref::Auto => {
             if cfg!(target_os = "windows") {
                 // On i7-1365U / Intel Iris Xe shared memory, Glow starts in ~200ms with ~30-50MB RAM;
                 // fall back to Wgpu automatically when OpenGL is restricted (e.g. RDP sessions).
@@ -85,17 +98,23 @@ fn build_native_options(renderer: Renderer) -> NativeOptions {
 
 fn main() -> eframe::Result {
     let args = GuiArgs::parse();
-    let candidates = renderer_order(args.renderer);
+    let saved = AppSettings::load();
+    let pref = args
+        .renderer
+        .map(RendererPref::from)
+        .unwrap_or(saved.renderer);
+    let candidates = renderer_order(pref);
     let mut last_err = None;
 
     for (idx, renderer) in candidates.iter().copied().enumerate() {
         let initial_files = args.files.clone();
         let label = renderer_label(renderer).to_string();
+        let app_settings = saved.clone();
         let res = eframe::run_native(
             "ParquetUtils",
             build_native_options(renderer),
             Box::new(move |cc| {
-                app::ParquetUtilsApp::new(cc, label, initial_files)
+                app::ParquetUtilsApp::new(cc, label, renderer, app_settings, initial_files)
                     .map(|a| Box::new(a) as Box<dyn eframe::App>)
                     .map_err(|e| e.into())
             }),

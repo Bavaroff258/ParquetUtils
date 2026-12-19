@@ -350,3 +350,14 @@ async fn sql_engine_join_preview_and_export() {
     assert_eq!(exported, 2);
     assert_eq!(inspect_parquet(&out_pq).unwrap().total_rows, 2);
 }
+
+#[test]
+fn hardware_budget_overrides_clamp_safely() {
+    let custom = HardwareBudget::with_overrides(Some(512), Some(2));
+    assert_eq!(custom.spill_pool_bytes, 512 * 1024 * 1024);
+    assert_eq!(custom.target_partitions, 2);
+
+    let floor = HardwareBudget::with_overrides(Some(1), Some(0));
+    assert_eq!(floor.spill_pool_bytes, 256 * 1024 * 1024);
+    assert_eq!(floor.target_partitions, 1);
+}

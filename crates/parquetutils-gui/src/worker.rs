@@ -68,8 +68,7 @@ pub struct WorkerBridge {
 }
 
 impl WorkerBridge {
-    pub fn new(ctx: egui::Context) -> parquetutils_core::Result<Self> {
-        let budget = HardwareBudget::detect();
+    pub fn new(ctx: egui::Context, budget: HardwareBudget) -> parquetutils_core::Result<Self> {
         let rt = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(budget.target_partitions.max(2))
             .enable_all()
@@ -86,6 +85,65 @@ impl WorkerBridge {
             ctx,
             active_cancel: None,
         })
+    }
+
+    pub fn reconfigure(
+        &mut self,
+        budget: HardwareBudget,
+        entries: &[OpenFileEntry],
+    ) -> parquetutils_core::Result<()> {
+        if self.has_active_job() {
+            return Err(parquetutils_core::Error::InvalidInput(
+                "Attendi o annulla l'operazione in corso prima di modificare il motore".into(),
+            ));
+        }
+
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(budget.target_partitions.max(2))
+            .enable_all()
+            .build()?;
+        let sql = Arc::new(SqlEngine::new(budget.clone())?);
+        let mut new_readers = HashMap::new();
+
+        rt.block_on(async {
+            let mut used = HashSet::new();
+            for entry in entries {
+                match &entry.kind {
+                    FileKind::Parquet(info) => {
+                        let name = sql
+                            .register_parquet(&entry.sql_table, &entry.path, &used)
+                            .await?;
+                        used.insert(name);
+                        new_readers.insert(
+                            entry.id,
+                            ParquetWindowReader::new(info.clone(), budget.table_cache_bytes),
+                        );
+                    }
+                    FileKind::Csv => {
+                        let delim = if entry
+                            .path
+                            .extension()
+                            .and_then(|e| e.to_str())
+                            .is_some_and(|e| e.eq_ignore_ascii_case("tsv"))
+                        {
+                            b'\t'
+                        } else {
+                            b','
+                        };
+                        let name = sql
+                            .register_csv(&entry.sql_table, &entry.path, delim, true, &used)
+                            .await?;
+                        used.insert(name);
+                    }
+                }
+            }
+            Ok::<(), parquetutils_core::Error>(())
+        })?;
+
+        self.rt = rt;
+        self.sql = sql;
+        self.readers = Arc::new(Mutex::new(new_readers));
+        Ok(())
     }
 
     pub fn budget(&self) -> &HardwareBudget {
