@@ -39,49 +39,78 @@ pub fn show_sidebar(ui: &mut egui::Ui, app: &mut ParquetUtilsApp) {
                 } else {
                     egui::Color32::TRANSPARENT
                 };
+                let row_stroke = if selected {
+                    egui::Stroke::new(1.0, p.accent)
+                } else {
+                    egui::Stroke::NONE
+                };
                 egui::Frame::new()
                     .fill(row_fill)
+                    .stroke(row_stroke)
                     .corner_radius(egui::CornerRadius::same(6))
-                    .inner_margin(egui::Margin::symmetric(6, 4))
+                    .inner_margin(egui::Margin::symmetric(8, 5))
                     .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            match &file.entry.kind {
-                                FileKind::Parquet(_) => {
-                                    theme::badge(ui, "PQ", p.pq_badge_bg, p.pq_badge_fg);
-                                }
-                                FileKind::Csv => {
-                                    theme::badge(ui, "CSV", p.csv_badge_bg, p.csv_badge_fg);
-                                }
-                            }
-                            if ui
-                                .selectable_label(
-                                    selected,
-                                    egui::RichText::new(&file.entry.display_name).strong(),
-                                )
-                                .clicked()
-                            {
-                                to_select = Some(idx);
-                            }
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if ui.small_button("×").on_hover_text("Chiudi file").clicked()
-                                    {
-                                        to_close = Some(idx);
+                        ui.set_min_width(ui.available_width());
+                        egui::Sides::new().shrink_left().show(
+                            ui,
+                            |ui| {
+                                match &file.entry.kind {
+                                    FileKind::Parquet(_) => {
+                                        theme::badge(ui, "PQ", p.pq_badge_bg, p.pq_badge_fg);
                                     }
-                                },
-                            );
-                        });
-                        ui.label(
-                            egui::RichText::new(format!(
-                                "SQL: {} · {}",
-                                file.entry.sql_table,
-                                format_bytes(file.entry.file_size_bytes)
-                            ))
-                            .small()
-                            .color(p.text_muted),
+                                    FileKind::Csv => {
+                                        theme::badge(ui, "CSV", p.csv_badge_bg, p.csv_badge_fg);
+                                    }
+                                }
+                                let name_color = if selected {
+                                    p.brand_navy
+                                } else {
+                                    p.text_primary
+                                };
+                                if ui
+                                    .add(
+                                        egui::Label::new(
+                                            egui::RichText::new(&file.entry.display_name)
+                                                .color(name_color)
+                                                .strong(),
+                                        )
+                                        .truncate()
+                                        .sense(egui::Sense::click()),
+                                    )
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .on_hover_text(file.entry.path.display().to_string())
+                                    .clicked()
+                                {
+                                    to_select = Some(idx);
+                                }
+                            },
+                            |ui| {
+                                if ui.small_button("×").on_hover_text("Chiudi file").clicked() {
+                                    to_close = Some(idx);
+                                }
+                            },
                         );
+                        if ui
+                            .add(
+                                egui::Label::new(
+                                    egui::RichText::new(format!(
+                                        "SQL: {} · {}",
+                                        file.entry.sql_table,
+                                        format_bytes(file.entry.file_size_bytes)
+                                    ))
+                                    .small()
+                                    .color(p.text_muted),
+                                )
+                                .truncate()
+                                .sense(egui::Sense::click()),
+                            )
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .clicked()
+                        {
+                            to_select = Some(idx);
+                        }
                     });
+                ui.add_space(2.0);
             }
         });
 
@@ -117,14 +146,32 @@ fn show_schema_panel(
     heading_size: f32,
     needs_refresh: &mut bool,
 ) {
-    ui.horizontal(|ui| {
-        ui.label(
-            egui::RichText::new("Schema Colonne")
-                .color(p.brand_navy)
-                .size(heading_size)
-                .strong(),
-        );
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+    ui.label(
+        egui::RichText::new("Schema Colonne")
+            .color(p.brand_navy)
+            .size(heading_size)
+            .strong(),
+    );
+    egui::Sides::new().shrink_left().show(
+        ui,
+        |ui| {
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(format!(
+                        "{} col · {} righe",
+                        file.entry.schema.fields().len(),
+                        file.entry
+                            .total_rows
+                            .map(|r| r.to_string())
+                            .unwrap_or_else(|| "CSV".into())
+                    ))
+                    .small()
+                    .color(p.text_muted),
+                )
+                .truncate(),
+            );
+        },
+        |ui| {
             if ui.small_button("Nessuna").clicked() {
                 file.visible_cols.fill(false);
                 *needs_refresh = true;
@@ -133,19 +180,7 @@ fn show_schema_panel(
                 file.visible_cols.fill(true);
                 *needs_refresh = true;
             }
-        });
-    });
-    ui.label(
-        egui::RichText::new(format!(
-            "{} colonne · {} righe",
-            file.entry.schema.fields().len(),
-            file.entry
-                .total_rows
-                .map(|r| r.to_string())
-                .unwrap_or_else(|| "CSV".into())
-        ))
-        .small()
-        .color(p.text_muted),
+        },
     );
     ui.separator();
 
@@ -154,22 +189,32 @@ fn show_schema_panel(
         .show(ui, |ui| {
             for (i, field) in file.entry.schema.fields().iter().enumerate() {
                 let mut vis = file.visible_cols.get(i).copied().unwrap_or(true);
+                let tooltip = format!("{}\nTipo: {}", field.name(), field.data_type());
                 ui.horizontal(|ui| {
-                    if ui.checkbox(&mut vis, "").changed()
+                    if ui.add(egui::Checkbox::without_text(&mut vis)).changed()
                         && let Some(slot) = file.visible_cols.get_mut(i)
                     {
                         *slot = vis;
                         *needs_refresh = true;
                     }
                     ui.vertical(|ui| {
-                        ui.label(egui::RichText::new(field.name()).strong());
-                        ui.label(
-                            egui::RichText::new(format!("{}", field.data_type()))
-                                .small()
-                                .color(p.text_muted),
-                        );
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        ui.add(
+                            egui::Label::new(egui::RichText::new(field.name()).strong()).truncate(),
+                        )
+                        .on_hover_text(&tooltip);
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(format!("{}", field.data_type()))
+                                    .small()
+                                    .color(p.text_muted),
+                            )
+                            .truncate(),
+                        )
+                        .on_hover_text(&tooltip);
                     });
                 });
+                ui.add_space(2.0);
             }
         });
 }

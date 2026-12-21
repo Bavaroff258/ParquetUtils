@@ -8,6 +8,7 @@ pub fn show_sql_console(ui: &mut egui::Ui, app: &mut ParquetUtilsApp) {
     let p = app.palette();
 
     theme::card_frame(&p).show(ui, |ui| {
+        ui.set_min_width(ui.available_width());
         ui.horizontal_wrapped(|ui| {
             ui.label(
                 egui::RichText::new("Tabelle registrate:")
@@ -50,9 +51,9 @@ pub fn show_sql_console(ui: &mut egui::Ui, app: &mut ParquetUtilsApp) {
                 if ui.small_button("Snippet: DESCRIBE").clicked() {
                     app.sql_state.query = format!("DESCRIBE {t}");
                 }
+                ui.separator();
             }
 
-            ui.separator();
             ui.label(egui::RichText::new("Limite anteprima:").color(p.text_muted));
             egui::ComboBox::from_id_salt("sql_preview_limit")
                 .width(85.0)
@@ -67,6 +68,7 @@ pub fn show_sql_console(ui: &mut egui::Ui, app: &mut ParquetUtilsApp) {
                     }
                 });
 
+            ui.separator();
             let busy = app.worker.has_active_job();
             if ui
                 .add_enabled(
@@ -122,7 +124,7 @@ pub fn show_sql_console(ui: &mut egui::Ui, app: &mut ParquetUtilsApp) {
             }
         });
 
-        ui.add_space(4.0);
+        ui.add_space(6.0);
         ui.add(
             egui::TextEdit::multiline(&mut app.sql_state.query)
                 .font(egui::TextStyle::Monospace)
@@ -147,36 +149,66 @@ pub fn show_sql_console(ui: &mut egui::Ui, app: &mut ParquetUtilsApp) {
     let elapsed = res.elapsed;
 
     let mut page_changed = false;
-    ui.horizontal_wrapped(|ui| {
-        ui.label(
-            egui::RichText::new(format!(
+    let shown_start = if total_rows == 0 {
+        0
+    } else {
+        app.sql_state.result_offset + 1
+    };
+    let shown_end = (app.sql_state.result_offset + 200).min(total_rows);
+    let can_prev = app.sql_state.result_offset > 0;
+    let can_next = app.sql_state.result_offset + 200 < total_rows;
+
+    egui::Sides::new().shrink_left().show(
+        ui,
+        |ui| {
+            let summary = format!(
                 "Risultato: {total_rows} righe{} in {elapsed:.2?}",
                 if truncated {
                     " (troncato all'anteprima — usa Esporta per il dataset completo)"
                 } else {
                     ""
                 },
-            ))
-            .color(p.brand_navy)
-            .strong(),
-        );
-        ui.separator();
-        if ui.button("<").clicked() {
-            app.sql_state.result_offset = app.sql_state.result_offset.saturating_sub(200);
-            page_changed = true;
-        }
-        if ui.button(">").clicked() && app.sql_state.result_offset + 200 < total_rows {
-            app.sql_state.result_offset += 200;
-            page_changed = true;
-        }
-    });
+            );
+            ui.add(
+                egui::Label::new(egui::RichText::new(&summary).color(p.brand_navy).strong())
+                    .truncate(),
+            )
+            .on_hover_text(summary);
+        },
+        |ui| {
+            if ui
+                .add_enabled(can_next, egui::Button::new(">"))
+                .on_hover_text("Pagina successiva")
+                .clicked()
+            {
+                app.sql_state.result_offset += 200;
+                page_changed = true;
+            }
+            if ui
+                .add_enabled(can_prev, egui::Button::new("<"))
+                .on_hover_text("Pagina precedente")
+                .clicked()
+            {
+                app.sql_state.result_offset = app.sql_state.result_offset.saturating_sub(200);
+                page_changed = true;
+            }
+            ui.label(
+                egui::RichText::new(format!("{shown_start}..{shown_end} / {total_rows}"))
+                    .small()
+                    .color(p.text_muted),
+            );
+        },
+    );
     if page_changed {
         app.refresh_sql_window();
     }
 
+    ui.add_space(4.0);
+    let inspector_text_h = (app.font_settings.view_size * 3.8).max(58.0);
+    let inspector_reserve = inspector_text_h + app.font_settings.ui_size * 2.4 + 34.0;
     let avail = (ui.available_height()
         - if app.sql_state.selected_cell.is_some() {
-            115.0
+            inspector_reserve
         } else {
             0.0
         })
@@ -201,31 +233,44 @@ pub fn show_sql_console(ui: &mut egui::Ui, app: &mut ParquetUtilsApp) {
         theme::card_frame(&p)
             .inner_margin(egui::Margin::symmetric(10, 8))
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        egui::RichText::new(format!(
-                            "Cella — {} @ riga {}",
-                            cell.col_name, cell.row_global
-                        ))
-                        .color(p.brand_navy)
-                        .strong(),
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.set_min_width(ui.available_width());
+                egui::Sides::new().shrink_left().show(
+                    ui,
+                    |ui| {
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(format!(
+                                    "Cella — {} @ riga {}",
+                                    cell.col_name, cell.row_global
+                                ))
+                                .color(p.brand_navy)
+                                .strong(),
+                            )
+                            .truncate(),
+                        );
+                    },
+                    |ui| {
                         if ui.button("Chiudi").clicked() {
                             app.sql_state.selected_cell = None;
                         }
                         if ui.button("Copia").clicked() {
                             ui.ctx().copy_text(cell.value.clone());
                         }
-                    });
-                });
-                let mut v = cell.value;
-                ui.add(
-                    egui::TextEdit::multiline(&mut v)
-                        .font(egui::TextStyle::Monospace)
-                        .desired_width(f32::INFINITY)
-                        .desired_rows(2),
+                    },
                 );
+                ui.add_space(4.0);
+                let mut v = cell.value;
+                egui::ScrollArea::vertical()
+                    .id_salt("sql_cell_inspector_scroll")
+                    .max_height(inspector_text_h)
+                    .show(ui, |ui| {
+                        ui.add(
+                            egui::TextEdit::multiline(&mut v)
+                                .font(egui::TextStyle::Monospace)
+                                .desired_width(f32::INFINITY)
+                                .desired_rows(2),
+                        );
+                    });
             });
     }
 }

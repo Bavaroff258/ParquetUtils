@@ -250,8 +250,13 @@ pub fn load_logo_icon() -> Option<egui::IconData> {
 pub fn header_panel_frame(p: &TLogTPalette) -> egui::Frame {
     egui::Frame::new()
         .fill(p.panel)
-        .stroke(Stroke::new(1.0, p.border))
         .inner_margin(egui::Margin::symmetric(12, 8))
+}
+
+pub fn central_panel_frame(p: &TLogTPalette) -> egui::Frame {
+    egui::Frame::new()
+        .fill(p.canvas)
+        .inner_margin(egui::Margin::same(10))
 }
 
 pub fn sidebar_panel_frame(p: &TLogTPalette) -> egui::Frame {

@@ -483,81 +483,112 @@ impl eframe::App for ParquetUtilsApp {
         egui::Panel::top("top_bar")
             .frame(theme::header_panel_frame(&p))
             .show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 0.0;
-                        ui.label(
-                            egui::RichText::new("ParquetUtils")
-                                .color(p.brand_navy)
-                                .size(self.font_settings.ui_size + 2.0)
-                                .strong(),
-                        );
-                        ui.label(
-                            egui::RichText::new("Parquet & CSV Suite")
-                                .color(p.accent)
-                                .small()
-                                .strong(),
-                        );
-                    });
-                    ui.separator();
+                let ui_size = self.font_settings.ui_size;
+                let active_tab = self.active_tab;
+                let theme_label = self.theme_mode.label();
+                let budget = self.worker.budget();
+                let hw_info = format!(
+                    "{} | Pool: {} | Thread: {}",
+                    self.renderer_label,
+                    format_bytes(budget.spill_pool_bytes as u64),
+                    budget.target_partitions
+                );
 
-                    if ui
-                        .add(theme::primary_button("+ Apri File...", &p))
-                        .clicked()
-                        && let Some(paths) = self.pick_multiple_files(
-                            "Apri file Parquet o CSV",
-                            &["parquet", "csv", "tsv"],
-                        )
-                    {
-                        self.open_paths(paths);
-                    }
+                let mut open_files_clicked = false;
+                let mut selected_tab = None;
+                let mut toggle_settings = false;
+                let mut toggle_theme = false;
 
-                    ui.separator();
-                    for (tab, label) in [
-                        (MainTab::Data, "Dati"),
-                        (MainTab::Metadata, "Metadati"),
-                        (MainTab::Sql, "Console SQL"),
-                        (MainTab::Tools, "Converti & Unisci"),
-                    ] {
-                        if theme::tab_button(ui, self.active_tab == tab, label, &p).clicked() {
-                            self.active_tab = tab;
-                        }
-                    }
+                egui::Sides::new().shrink_right().show(
+                    ui,
+                    |ui| {
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 0.0;
+                            ui.label(
+                                egui::RichText::new("ParquetUtils")
+                                    .color(p.brand_navy)
+                                    .size(ui_size + 2.0)
+                                    .strong(),
+                            );
+                            ui.label(
+                                egui::RichText::new("Parquet & CSV Suite")
+                                    .color(p.accent)
+                                    .small()
+                                    .strong(),
+                            );
+                        });
+                        ui.add_space(2.0);
+                        ui.separator();
+                        ui.add_space(2.0);
 
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui
-                            .button("Impostazioni")
-                            .on_hover_text("Dimensione font e tema grafico")
+                            .add(theme::primary_button("+ Apri File...", &p))
                             .clicked()
                         {
-                            self.show_settings = !self.show_settings;
+                            open_files_clicked = true;
+                        }
+
+                        ui.add_space(2.0);
+                        ui.separator();
+                        ui.add_space(2.0);
+                        for (tab, label) in [
+                            (MainTab::Data, "Dati"),
+                            (MainTab::Metadata, "Metadati"),
+                            (MainTab::Sql, "Console SQL"),
+                            (MainTab::Tools, "Converti & Unisci"),
+                        ] {
+                            if theme::tab_button(ui, active_tab == tab, label, &p).clicked() {
+                                selected_tab = Some(tab);
+                            }
+                        }
+                    },
+                    |ui| {
+                        if ui
+                            .button("Impostazioni")
+                            .on_hover_text("Dimensione font, tema grafico e motore")
+                            .clicked()
+                        {
+                            toggle_settings = true;
                         }
                         if ui
-                            .button(format!("Tema: {}", self.theme_mode.label()))
+                            .button(format!("Tema: {theme_label}"))
                             .on_hover_text("Alterna tra tema Chiaro e Scuro")
                             .clicked()
                         {
-                            self.theme_mode = self.theme_mode.toggle();
-                            theme::apply_theme(&ctx, self.theme_mode, self.font_settings);
-                            self.save_settings();
+                            toggle_theme = true;
                         }
-                        let budget = self.worker.budget();
-                        ui.label(
-                            egui::RichText::new(format!(
-                                "{} | Pool: {} | Thread: {}",
-                                self.renderer_label,
-                                format_bytes(budget.spill_pool_bytes as u64),
-                                budget.target_partitions
-                            ))
-                            .small()
-                            .color(p.text_muted),
-                        );
-                    });
-                });
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(&hw_info).small().color(p.text_muted),
+                            )
+                            .truncate(),
+                        )
+                        .on_hover_text(&hw_info);
+                    },
+                );
+
+                if open_files_clicked
+                    && let Some(paths) = self
+                        .pick_multiple_files("Apri file Parquet o CSV", &["parquet", "csv", "tsv"])
+                {
+                    self.open_paths(paths);
+                }
+                if let Some(tab) = selected_tab {
+                    self.active_tab = tab;
+                }
+                if toggle_settings {
+                    self.show_settings = !self.show_settings;
+                }
+                if toggle_theme {
+                    self.theme_mode = self.theme_mode.toggle();
+                    theme::apply_theme(&ctx, self.theme_mode, self.font_settings);
+                    self.save_settings();
+                }
 
                 if let Some(prog) = &self.progress {
-                    ui.add_space(4.0);
+                    ui.add_space(6.0);
                     ui.separator();
+                    ui.add_space(4.0);
                     ui.horizontal(|ui| {
                         let frac = prog
                             .total_rows
@@ -574,23 +605,25 @@ impl eframe::App for ParquetUtilsApp {
                             prog.rows_per_sec
                         );
                         if let Some(f) = frac {
+                            let bar_w = (ui.available_width() - 90.0).clamp(180.0, 480.0);
                             ui.add(
                                 egui::ProgressBar::new(f)
                                     .fill(p.accent)
                                     .text(label)
-                                    .desired_width(420.0),
+                                    .desired_width(bar_w),
                             );
                         } else {
                             ui.spinner();
-                            ui.label(label);
+                            ui.add(egui::Label::new(label).truncate());
                         }
                         if ui.button("Annulla").clicked() {
                             self.worker.cancel_active();
                         }
                     });
                 } else if self.worker.has_active_job() {
-                    ui.add_space(4.0);
+                    ui.add_space(6.0);
                     ui.separator();
+                    ui.add_space(4.0);
                     ui.horizontal(|ui| {
                         ui.spinner();
                         ui.label("Elaborazione in corso...");
@@ -605,32 +638,45 @@ impl eframe::App for ParquetUtilsApp {
             egui::Panel::bottom("status_bar")
                 .frame(theme::header_panel_frame(&p))
                 .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        let color = if is_err { p.danger } else { p.success };
-                        ui.colored_label(color, msg);
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.small_button("×").clicked() {
+                    egui::Sides::new().shrink_left().show(
+                        ui,
+                        |ui| {
+                            let color = if is_err { p.danger } else { p.success };
+                            ui.add(
+                                egui::Label::new(egui::RichText::new(&msg).color(color)).truncate(),
+                            )
+                            .on_hover_text(&msg);
+                        },
+                        |ui| {
+                            if ui
+                                .small_button("×")
+                                .on_hover_text("Chiudi avviso")
+                                .clicked()
+                            {
                                 self.status_banner = None;
                             }
-                        });
-                    });
+                        },
+                    );
                 });
         }
 
         egui::Panel::left("sidebar")
             .frame(theme::sidebar_panel_frame(&p))
             .default_size(255.0)
+            .min_size(210.0)
             .resizable(true)
             .show(ui, |ui| {
                 sidebar::show_sidebar(ui, self);
             });
 
-        egui::CentralPanel::default().show(ui, |ui| match self.active_tab {
-            MainTab::Data => table::show_data_viewer(ui, self),
-            MainTab::Metadata => metadata::show_metadata(ui, self),
-            MainTab::Sql => sql::show_sql_console(ui, self),
-            MainTab::Tools => tools::show_tools(ui, self),
-        });
+        egui::CentralPanel::default()
+            .frame(theme::central_panel_frame(&p))
+            .show(ui, |ui| match self.active_tab {
+                MainTab::Data => table::show_data_viewer(ui, self),
+                MainTab::Metadata => metadata::show_metadata(ui, self),
+                MainTab::Sql => sql::show_sql_console(ui, self),
+                MainTab::Tools => tools::show_tools(ui, self),
+            });
 
         self.show_settings_window(&ctx, &p);
     }
@@ -705,83 +751,99 @@ impl ParquetUtilsApp {
         let max_cpus = self.worker.budget().logical_cpus.clamp(1, 64);
         let busy = self.worker.has_active_job();
 
+        let win_w = (self.font_settings.ui_size * 31.0).max(430.0);
+
         egui::Window::new("Impostazioni")
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
-            .default_width(380.0)
+            .default_width(win_w)
+            .min_width(win_w)
             .show(ctx, |ui| {
-                ui.label(egui::RichText::new("Tema").color(p.brand_navy).strong());
-                ui.horizontal(|ui| {
-                    if ui
-                        .radio_value(&mut self.theme_mode, ThemeMode::Light, "Chiaro")
-                        .changed()
-                    {
-                        ui_changed = true;
-                    }
-                    if ui
-                        .radio_value(&mut self.theme_mode, ThemeMode::Dark, "Scuro")
-                        .changed()
-                    {
-                        ui_changed = true;
-                    }
-                });
+                let step_side = ui.spacing().interact_size.y;
+                let step_size = egui::vec2(step_side, step_side);
 
-                ui.add_space(6.0);
                 ui.label(
-                    egui::RichText::new("Dimensione font App (UI)")
+                    egui::RichText::new("Aspetto e Font")
                         .color(p.brand_navy)
                         .strong(),
                 );
-                ui.horizontal(|ui| {
-                    if ui.small_button("-").clicked() {
-                        self.font_settings.ui_size = (self.font_settings.ui_size - 1.0).max(11.0);
-                        ui_changed = true;
-                    }
-                    if ui
-                        .add(
-                            egui::Slider::new(&mut self.font_settings.ui_size, 11.0..=22.0)
-                                .step_by(0.5)
-                                .suffix(" px"),
-                        )
-                        .changed()
-                    {
-                        ui_changed = true;
-                    }
-                    if ui.small_button("+").clicked() {
-                        self.font_settings.ui_size = (self.font_settings.ui_size + 1.0).min(22.0);
-                        ui_changed = true;
-                    }
-                });
-
                 ui.add_space(4.0);
-                ui.label(
-                    egui::RichText::new("Dimensione font Visualizzazione (Dati & SQL)")
-                        .color(p.brand_navy)
-                        .strong(),
-                );
-                ui.horizontal(|ui| {
-                    if ui.small_button("-").clicked() {
-                        self.font_settings.view_size =
-                            (self.font_settings.view_size - 1.0).max(10.0);
-                        ui_changed = true;
-                    }
-                    if ui
-                        .add(
-                            egui::Slider::new(&mut self.font_settings.view_size, 10.0..=22.0)
-                                .step_by(0.5)
-                                .suffix(" px"),
-                        )
-                        .changed()
-                    {
-                        ui_changed = true;
-                    }
-                    if ui.small_button("+").clicked() {
-                        self.font_settings.view_size =
-                            (self.font_settings.view_size + 1.0).min(22.0);
-                        ui_changed = true;
-                    }
-                });
+
+                egui::Grid::new("settings_appearance_grid")
+                    .num_columns(2)
+                    .spacing([14.0, 8.0])
+                    .show(ui, |ui| {
+                        ui.label(egui::RichText::new("Tema").color(p.text_muted));
+                        ui.horizontal(|ui| {
+                            if ui
+                                .radio_value(&mut self.theme_mode, ThemeMode::Light, "Chiaro")
+                                .changed()
+                            {
+                                ui_changed = true;
+                            }
+                            if ui
+                                .radio_value(&mut self.theme_mode, ThemeMode::Dark, "Scuro")
+                                .changed()
+                            {
+                                ui_changed = true;
+                            }
+                        });
+                        ui.end_row();
+
+                        ui.label(egui::RichText::new("Font App (UI)").color(p.text_muted));
+                        ui.horizontal(|ui| {
+                            if ui.add_sized(step_size, egui::Button::new("-")).clicked() {
+                                self.font_settings.ui_size =
+                                    (self.font_settings.ui_size - 1.0).max(11.0);
+                                ui_changed = true;
+                            }
+                            if ui
+                                .add(
+                                    egui::Slider::new(&mut self.font_settings.ui_size, 11.0..=22.0)
+                                        .step_by(0.5)
+                                        .suffix(" px"),
+                                )
+                                .changed()
+                            {
+                                ui_changed = true;
+                            }
+                            if ui.add_sized(step_size, egui::Button::new("+")).clicked() {
+                                self.font_settings.ui_size =
+                                    (self.font_settings.ui_size + 1.0).min(22.0);
+                                ui_changed = true;
+                            }
+                        });
+                        ui.end_row();
+
+                        ui.label(egui::RichText::new("Font Dati & SQL").color(p.text_muted));
+                        ui.horizontal(|ui| {
+                            if ui.add_sized(step_size, egui::Button::new("-")).clicked() {
+                                self.font_settings.view_size =
+                                    (self.font_settings.view_size - 1.0).max(10.0);
+                                ui_changed = true;
+                            }
+                            if ui
+                                .add(
+                                    egui::Slider::new(
+                                        &mut self.font_settings.view_size,
+                                        10.0..=22.0,
+                                    )
+                                    .step_by(0.5)
+                                    .suffix(" px"),
+                                )
+                                .changed()
+                            {
+                                ui_changed = true;
+                            }
+                            if ui.add_sized(step_size, egui::Button::new("+")).clicked() {
+                                self.font_settings.view_size =
+                                    (self.font_settings.view_size + 1.0).min(22.0);
+                                ui_changed = true;
+                            }
+                        });
+                        ui.end_row();
+                    });
 
                 ui.add_space(8.0);
                 ui.separator();
@@ -792,19 +854,62 @@ impl ParquetUtilsApp {
                         .color(p.brand_navy)
                         .strong(),
                 );
+                ui.add_space(4.0);
 
-                ui.horizontal(|ui| {
-                    if ui.checkbox(&mut self.pool_auto, "Pool RAM Auto").changed() && self.pool_auto
-                    {
-                        let auto_b = HardwareBudget::detect();
-                        self.pool_mib_input = (auto_b.spill_pool_bytes / (1024 * 1024)).max(256);
-                    }
-                    ui.add_enabled(
-                        !self.pool_auto,
-                        egui::Slider::new(&mut self.pool_mib_input, 256..=max_ram_mib)
-                            .suffix(" MiB"),
-                    );
-                });
+                egui::Grid::new("settings_engine_grid")
+                    .num_columns(2)
+                    .spacing([14.0, 8.0])
+                    .show(ui, |ui| {
+                        if ui.checkbox(&mut self.pool_auto, "Pool RAM Auto").changed()
+                            && self.pool_auto
+                        {
+                            let auto_b = HardwareBudget::detect();
+                            self.pool_mib_input =
+                                (auto_b.spill_pool_bytes / (1024 * 1024)).max(256);
+                        }
+                        ui.add_enabled(
+                            !self.pool_auto,
+                            egui::Slider::new(&mut self.pool_mib_input, 256..=max_ram_mib)
+                                .suffix(" MiB"),
+                        );
+                        ui.end_row();
+
+                        if ui.checkbox(&mut self.threads_auto, "Thread Auto").changed()
+                            && self.threads_auto
+                        {
+                            let auto_b = HardwareBudget::detect();
+                            self.threads_input = auto_b.target_partitions;
+                        }
+                        ui.add_enabled(
+                            !self.threads_auto,
+                            egui::Slider::new(&mut self.threads_input, 1..=max_cpus),
+                        );
+                        ui.end_row();
+
+                        ui.label(egui::RichText::new("Renderer grafico").color(p.text_muted));
+                        egui::ComboBox::from_id_salt("renderer_pref_combo")
+                            .width(190.0)
+                            .selected_text(self.renderer_pref.label())
+                            .show_ui(ui, |ui| {
+                                for pref in
+                                    [RendererPref::Auto, RendererPref::Glow, RendererPref::Wgpu]
+                                {
+                                    if ui
+                                        .selectable_value(
+                                            &mut self.renderer_pref,
+                                            pref,
+                                            pref.label(),
+                                        )
+                                        .changed()
+                                    {
+                                        self.save_settings();
+                                    }
+                                }
+                            });
+                        ui.end_row();
+                    });
+
+                ui.add_space(4.0);
                 ui.label(
                     egui::RichText::new(format!(
                         "Limite spill DataFusion: {:.2} GiB (RAM fisica: {})",
@@ -815,40 +920,8 @@ impl ParquetUtilsApp {
                     .color(p.text_muted),
                 );
 
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    if ui.checkbox(&mut self.threads_auto, "Thread Auto").changed()
-                        && self.threads_auto
-                    {
-                        let auto_b = HardwareBudget::detect();
-                        self.threads_input = auto_b.target_partitions;
-                    }
-                    ui.add_enabled(
-                        !self.threads_auto,
-                        egui::Slider::new(&mut self.threads_input, 1..=max_cpus),
-                    );
-                });
-
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    ui.label("Renderer grafico:");
-                    egui::ComboBox::from_id_salt("renderer_pref_combo")
-                        .width(180.0)
-                        .selected_text(self.renderer_pref.label())
-                        .show_ui(ui, |ui| {
-                            for pref in [RendererPref::Auto, RendererPref::Glow, RendererPref::Wgpu]
-                            {
-                                if ui
-                                    .selectable_value(&mut self.renderer_pref, pref, pref.label())
-                                    .changed()
-                                {
-                                    self.save_settings();
-                                }
-                            }
-                        });
-                });
-
                 if self.renderer_requires_restart() {
+                    ui.add_space(2.0);
                     ui.label(
                         egui::RichText::new("Il cambio di renderer richiede il riavvio dell'app.")
                             .small()
@@ -857,6 +930,8 @@ impl ParquetUtilsApp {
                 }
 
                 ui.add_space(10.0);
+                ui.separator();
+                ui.add_space(6.0);
                 ui.horizontal_wrapped(|ui| {
                     if ui
                         .add_enabled(!busy, theme::primary_button("Applica Pool e Thread", p))

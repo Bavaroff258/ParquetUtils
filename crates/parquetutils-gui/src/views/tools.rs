@@ -18,10 +18,12 @@ pub fn show_tools(ui: &mut egui::Ui, app: &mut ParquetUtilsApp) {
         .id_salt("tools_scroll")
         .show(ui, |ui| {
             theme::card_frame(&p).show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
                 show_convert_section(ui, app, &p);
             });
             ui.add_space(12.0);
             theme::card_frame(&p).show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
                 show_merge_section(ui, app, &p);
             });
         });
@@ -34,110 +36,155 @@ fn show_convert_section(ui: &mut egui::Ui, app: &mut ParquetUtilsApp, p: &TLogTP
             .size(app.font_settings.ui_size + 2.0)
             .strong(),
     );
-    ui.add_space(4.0);
+    ui.add_space(6.0);
 
-    ui.horizontal(|ui| {
-        ui.label(egui::RichText::new("Direzione:").color(p.text_muted));
-        let r1 = ui.radio_value(
-            &mut app.convert_state.direction,
-            ConvertDirection::ParquetToCsv,
-            "Parquet → CSV",
-        );
-        let r2 = ui.radio_value(
-            &mut app.convert_state.direction,
-            ConvertDirection::CsvToParquet,
-            "CSV → Parquet",
-        );
-        if r1.changed() || r2.changed() {
-            app.convert_state.input_path = None;
-            app.convert_state.output_path = None;
-            app.convert_state.inferred_columns.clear();
-        }
-    });
-
-    ui.horizontal(|ui| {
-        ui.label("File sorgente:");
-        let mut in_str = app
-            .convert_state
-            .input_path
-            .as_ref()
-            .map(|p| p.display().to_string())
-            .unwrap_or_default();
-        ui.add(
-            egui::TextEdit::singleline(&mut in_str)
-                .desired_width(340.0)
-                .interactive(false),
-        );
-        if ui.button("Sfoglia...").clicked() {
-            let exts = match app.convert_state.direction {
-                ConvertDirection::ParquetToCsv => &["parquet"][..],
-                ConvertDirection::CsvToParquet => &["csv", "tsv", "txt"][..],
-            };
-            if let Some(picked) = app.pick_open_file("Seleziona file sorgente", exts) {
-                app.set_convert_input(picked);
-            }
-        }
-        if let Some(active) = app.active_file() {
-            let active_path = active.entry.path.clone();
-            let matches_dir = matches!(
-                (&active.entry.kind, app.convert_state.direction),
-                (FileKind::Parquet(_), ConvertDirection::ParquetToCsv)
-                    | (FileKind::Csv, ConvertDirection::CsvToParquet)
-            );
-            if matches_dir && ui.button("Usa file attivo").clicked() {
-                app.set_convert_input(active_path);
-            }
-        }
-    });
-
-    ui.horizontal(|ui| {
-        ui.label("File output:   ");
-        let mut out_str = app
-            .convert_state
-            .output_path
-            .as_ref()
-            .map(|p| p.display().to_string())
-            .unwrap_or_default();
-        ui.add(
-            egui::TextEdit::singleline(&mut out_str)
-                .desired_width(340.0)
-                .interactive(false),
-        );
-        if ui.button("Salva come...").clicked() {
-            let (default_name, exts) = match app.convert_state.direction {
-                ConvertDirection::ParquetToCsv => ("export.csv", &["csv"][..]),
-                ConvertDirection::CsvToParquet => ("converted.parquet", &["parquet"][..]),
-            };
-            if let Some(picked) = app.pick_save_file("Scegli destinazione", default_name, exts) {
-                app.convert_state.output_path = Some(picked);
-            }
-        }
-    });
-
-    ui.horizontal_wrapped(|ui| {
-        ui.label(egui::RichText::new("Delimitatore:").color(p.text_muted));
-        for (lbl, byte) in [(",", b','), (";", b';'), ("TAB", b'\t'), ("|", b'|')] {
-            ui.selectable_value(&mut app.convert_state.delimiter, byte, lbl);
-        }
-        ui.separator();
-        ui.checkbox(
-            &mut app.convert_state.has_header,
-            "Header presente / scrivi header",
-        );
-    });
-
+    let path_w = (ui.available_width() - 370.0).clamp(220.0, 560.0);
     let busy = app.worker.has_active_job();
+
+    egui::Grid::new("convert_form_grid")
+        .num_columns(2)
+        .spacing([12.0, 8.0])
+        .show(ui, |ui| {
+            ui.label(egui::RichText::new("Direzione").color(p.text_muted));
+            ui.horizontal(|ui| {
+                let r1 = ui.radio_value(
+                    &mut app.convert_state.direction,
+                    ConvertDirection::ParquetToCsv,
+                    "Parquet → CSV",
+                );
+                let r2 = ui.radio_value(
+                    &mut app.convert_state.direction,
+                    ConvertDirection::CsvToParquet,
+                    "CSV → Parquet",
+                );
+                if r1.changed() || r2.changed() {
+                    app.convert_state.input_path = None;
+                    app.convert_state.output_path = None;
+                    app.convert_state.inferred_columns.clear();
+                }
+            });
+            ui.end_row();
+
+            ui.label(egui::RichText::new("File sorgente").color(p.text_muted));
+            ui.horizontal(|ui| {
+                let mut in_str = app
+                    .convert_state
+                    .input_path
+                    .as_ref()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_default();
+                ui.add(
+                    egui::TextEdit::singleline(&mut in_str)
+                        .desired_width(path_w)
+                        .interactive(false),
+                );
+                if ui.button("Sfoglia...").clicked() {
+                    let exts = match app.convert_state.direction {
+                        ConvertDirection::ParquetToCsv => &["parquet"][..],
+                        ConvertDirection::CsvToParquet => &["csv", "tsv", "txt"][..],
+                    };
+                    if let Some(picked) = app.pick_open_file("Seleziona file sorgente", exts) {
+                        app.set_convert_input(picked);
+                    }
+                }
+                if let Some(active) = app.active_file() {
+                    let active_path = active.entry.path.clone();
+                    let matches_dir = matches!(
+                        (&active.entry.kind, app.convert_state.direction),
+                        (FileKind::Parquet(_), ConvertDirection::ParquetToCsv)
+                            | (FileKind::Csv, ConvertDirection::CsvToParquet)
+                    );
+                    if matches_dir && ui.button("Usa file attivo").clicked() {
+                        app.set_convert_input(active_path);
+                    }
+                }
+            });
+            ui.end_row();
+
+            ui.label(egui::RichText::new("File output").color(p.text_muted));
+            ui.horizontal(|ui| {
+                let mut out_str = app
+                    .convert_state
+                    .output_path
+                    .as_ref()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_default();
+                ui.add(
+                    egui::TextEdit::singleline(&mut out_str)
+                        .desired_width(path_w)
+                        .interactive(false),
+                );
+                if ui.button("Salva come...").clicked() {
+                    let (default_name, exts) = match app.convert_state.direction {
+                        ConvertDirection::ParquetToCsv => ("export.csv", &["csv"][..]),
+                        ConvertDirection::CsvToParquet => ("converted.parquet", &["parquet"][..]),
+                    };
+                    if let Some(picked) =
+                        app.pick_save_file("Scegli destinazione", default_name, exts)
+                    {
+                        app.convert_state.output_path = Some(picked);
+                    }
+                }
+            });
+            ui.end_row();
+
+            ui.label(egui::RichText::new("Delimitatore").color(p.text_muted));
+            ui.horizontal_wrapped(|ui| {
+                for (lbl, byte) in [(",", b','), (";", b';'), ("TAB", b'\t'), ("|", b'|')] {
+                    ui.selectable_value(&mut app.convert_state.delimiter, byte, lbl);
+                }
+                ui.separator();
+                ui.checkbox(
+                    &mut app.convert_state.has_header,
+                    "Header presente / scrivi header",
+                );
+            });
+            ui.end_row();
+
+            match app.convert_state.direction {
+                ConvertDirection::ParquetToCsv => {
+                    ui.label(egui::RichText::new("Valore NULL").color(p.text_muted));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut app.convert_state.null_value)
+                            .desired_width(110.0),
+                    );
+                    ui.end_row();
+                }
+                ConvertDirection::CsvToParquet => {
+                    ui.label(egui::RichText::new("Campionamento").color(p.text_muted));
+                    ui.horizontal_wrapped(|ui| {
+                        ui.add(
+                            egui::DragValue::new(&mut app.convert_state.infer_rows)
+                                .range(100..=100_000)
+                                .suffix(" righe"),
+                        );
+                        ui.separator();
+                        ui.checkbox(
+                            &mut app.convert_state.allow_truncated_rows,
+                            "Consenti righe corte (NULL)",
+                        );
+                    });
+                    ui.end_row();
+
+                    ui.label(egui::RichText::new("Output Parquet").color(p.text_muted));
+                    ui.horizontal_wrapped(|ui| {
+                        compression_controls(
+                            ui,
+                            "csv_to_pq_comp",
+                            &mut app.convert_state.compression,
+                            &mut app.convert_state.zstd_level,
+                            &mut app.convert_state.row_group_rows,
+                        );
+                    });
+                    ui.end_row();
+                }
+            }
+        });
+
+    ui.add_space(8.0);
 
     match app.convert_state.direction {
         ConvertDirection::ParquetToCsv => {
-            ui.horizontal(|ui| {
-                ui.label("Valore NULL:");
-                ui.add(
-                    egui::TextEdit::singleline(&mut app.convert_state.null_value)
-                        .desired_width(90.0),
-                );
-            });
-
             let can_run = !busy
                 && app.convert_state.input_path.is_some()
                 && app.convert_state.output_path.is_some();
@@ -157,27 +204,6 @@ fn show_convert_section(ui: &mut egui::Ui, app: &mut ParquetUtilsApp, p: &TLogTP
             }
         }
         ConvertDirection::CsvToParquet => {
-            ui.horizontal_wrapped(|ui| {
-                ui.label("Righe campionamento:");
-                ui.add(
-                    egui::DragValue::new(&mut app.convert_state.infer_rows).range(100..=100_000),
-                );
-                ui.checkbox(
-                    &mut app.convert_state.allow_truncated_rows,
-                    "Consenti righe corte (NULL)",
-                );
-            });
-
-            ui.horizontal_wrapped(|ui| {
-                compression_controls(
-                    ui,
-                    "csv_to_pq_comp",
-                    &mut app.convert_state.compression,
-                    &mut app.convert_state.zstd_level,
-                    &mut app.convert_state.row_group_rows,
-                );
-            });
-
             ui.horizontal(|ui| {
                 if ui
                     .add_enabled(
@@ -237,7 +263,7 @@ fn show_convert_section(ui: &mut egui::Ui, app: &mut ParquetUtilsApp, p: &TLogTP
             });
 
             if !app.convert_state.inferred_columns.is_empty() {
-                ui.add_space(4.0);
+                ui.add_space(6.0);
                 ui.label(
                     egui::RichText::new(
                         "Schema rilevato (puoi forzare i tipi, es. Utf8 per codici con zeri iniziali):",
@@ -246,38 +272,51 @@ fn show_convert_section(ui: &mut egui::Ui, app: &mut ParquetUtilsApp, p: &TLogTP
                     .color(p.text_muted),
                 );
                 egui::Frame::group(ui.style()).show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
                     egui::ScrollArea::vertical()
                         .id_salt("csv_schema_override")
-                        .max_height(150.0)
+                        .max_height(160.0)
                         .show(ui, |ui| {
-                            for (idx, (name, dt, nullable)) in
-                                app.convert_state.inferred_columns.iter_mut().enumerate()
-                            {
-                                ui.horizontal(|ui| {
-                                    ui.label(format!("{name}:"));
-                                    egui::ComboBox::from_id_salt(("csv_col_type", idx))
-                                        .selected_text(format!("{dt}"))
-                                        .show_ui(ui, |ui| {
-                                            for (label, candidate) in [
-                                                ("Utf8", DataType::Utf8),
-                                                ("Int64", DataType::Int64),
-                                                ("Float64", DataType::Float64),
-                                                ("Boolean", DataType::Boolean),
-                                                ("Date32", DataType::Date32),
-                                                (
-                                                    "Timestamp(us)",
-                                                    DataType::Timestamp(
-                                                        TimeUnit::Microsecond,
-                                                        None,
+                            egui::Grid::new("csv_schema_grid")
+                                .num_columns(3)
+                                .striped(true)
+                                .spacing([14.0, 4.0])
+                                .show(ui, |ui| {
+                                    for (idx, (name, dt, nullable)) in
+                                        app.convert_state.inferred_columns.iter_mut().enumerate()
+                                    {
+                                        ui.add(
+                                            egui::Label::new(
+                                                egui::RichText::new(name.as_str()).strong(),
+                                            )
+                                            .truncate(),
+                                        )
+                                        .on_hover_text(name.as_str());
+                                        egui::ComboBox::from_id_salt(("csv_col_type", idx))
+                                            .width(140.0)
+                                            .selected_text(format!("{dt}"))
+                                            .show_ui(ui, |ui| {
+                                                for (label, candidate) in [
+                                                    ("Utf8", DataType::Utf8),
+                                                    ("Int64", DataType::Int64),
+                                                    ("Float64", DataType::Float64),
+                                                    ("Boolean", DataType::Boolean),
+                                                    ("Date32", DataType::Date32),
+                                                    (
+                                                        "Timestamp(us)",
+                                                        DataType::Timestamp(
+                                                            TimeUnit::Microsecond,
+                                                            None,
+                                                        ),
                                                     ),
-                                                ),
-                                            ] {
-                                                ui.selectable_value(dt, candidate, label);
-                                            }
-                                        });
-                                    ui.checkbox(nullable, "nullable");
+                                                ] {
+                                                    ui.selectable_value(dt, candidate, label);
+                                                }
+                                            });
+                                        ui.checkbox(nullable, "nullable");
+                                        ui.end_row();
+                                    }
                                 });
-                            }
                         });
                 });
             }
@@ -324,33 +363,45 @@ fn show_merge_section(ui: &mut egui::Ui, app: &mut ParquetUtilsApp, p: &TLogTPal
     });
 
     if !app.merge_state.inputs.is_empty() {
+        ui.add_space(4.0);
         egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
             egui::ScrollArea::vertical()
                 .id_salt("merge_file_list")
-                .max_height(140.0)
+                .max_height(150.0)
                 .show(ui, |ui| {
                     let len = app.merge_state.inputs.len();
                     let mut swap_action: Option<(usize, usize)> = None;
                     let mut remove_idx: Option<usize> = None;
 
                     for (i, path) in app.merge_state.inputs.iter().enumerate() {
-                        ui.horizontal(|ui| {
-                            ui.label(format!("{}. {}", i + 1, path.display()));
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if ui.small_button("×").clicked() {
-                                        remove_idx = Some(i);
-                                    }
-                                    if i + 1 < len && ui.small_button("↓").clicked() {
-                                        swap_action = Some((i, i + 1));
-                                    }
-                                    if i > 0 && ui.small_button("↑").clicked() {
-                                        swap_action = Some((i, i - 1));
-                                    }
-                                },
-                            );
-                        });
+                        let path_text = format!("{}. {}", i + 1, path.display());
+                        egui::Sides::new().shrink_left().show(
+                            ui,
+                            |ui| {
+                                ui.add(egui::Label::new(&path_text).truncate())
+                                    .on_hover_text(path.display().to_string());
+                            },
+                            |ui| {
+                                if ui.small_button("×").on_hover_text("Rimuovi").clicked() {
+                                    remove_idx = Some(i);
+                                }
+                                if ui
+                                    .add_enabled(i + 1 < len, egui::Button::new("↓").small())
+                                    .on_hover_text("Sposta giù")
+                                    .clicked()
+                                {
+                                    swap_action = Some((i, i + 1));
+                                }
+                                if ui
+                                    .add_enabled(i > 0, egui::Button::new("↑").small())
+                                    .on_hover_text("Sposta su")
+                                    .clicked()
+                                {
+                                    swap_action = Some((i, i - 1));
+                                }
+                            },
+                        );
                     }
 
                     if let Some((a, b)) = swap_action {
@@ -377,6 +428,7 @@ fn show_merge_section(ui: &mut egui::Ui, app: &mut ParquetUtilsApp, p: &TLogTPal
     }
 
     if let Some(plan) = &app.merge_state.plan {
+        ui.add_space(4.0);
         let (banner_color, status_text) = if plan.can_passthrough_row_groups {
             (
                 p.success,
@@ -424,56 +476,71 @@ fn show_merge_section(ui: &mut egui::Ui, app: &mut ParquetUtilsApp, p: &TLogTPal
         }
     }
 
-    ui.horizontal_wrapped(|ui| {
-        ui.label(egui::RichText::new("Modalità:").color(p.text_muted));
-        for (lbl, mode) in [
-            ("Auto", MergeMode::Auto),
-            ("Fast Pass-Through", MergeMode::FastPassThrough),
-            ("Streaming Re-pack", MergeMode::StreamRepack),
-            ("Allinea Schemi", MergeMode::AlignByName),
-        ] {
-            ui.selectable_value(&mut app.merge_state.mode, mode, lbl);
-        }
-    });
+    ui.add_space(6.0);
+    let path_w = (ui.available_width() - 370.0).clamp(220.0, 560.0);
 
-    ui.checkbox(
-        &mut app.merge_state.add_source_file_column,
-        "Aggiungi colonna '_source_file' (disabilita Pass-Through)",
-    );
+    egui::Grid::new("merge_form_grid")
+        .num_columns(2)
+        .spacing([12.0, 8.0])
+        .show(ui, |ui| {
+            ui.label(egui::RichText::new("Modalità").color(p.text_muted));
+            ui.horizontal_wrapped(|ui| {
+                for (lbl, mode) in [
+                    ("Auto", MergeMode::Auto),
+                    ("Fast Pass-Through", MergeMode::FastPassThrough),
+                    ("Streaming Re-pack", MergeMode::StreamRepack),
+                    ("Allinea Schemi", MergeMode::AlignByName),
+                ] {
+                    ui.selectable_value(&mut app.merge_state.mode, mode, lbl);
+                }
+            });
+            ui.end_row();
 
-    if app.merge_state.mode != MergeMode::FastPassThrough {
-        ui.horizontal_wrapped(|ui| {
-            compression_controls(
-                ui,
-                "merge_comp",
-                &mut app.merge_state.compression,
-                &mut app.merge_state.zstd_level,
-                &mut app.merge_state.row_group_rows,
+            ui.label(egui::RichText::new("Opzioni").color(p.text_muted));
+            ui.checkbox(
+                &mut app.merge_state.add_source_file_column,
+                "Aggiungi colonna '_source_file' (disabilita Pass-Through)",
             );
+            ui.end_row();
+
+            if app.merge_state.mode != MergeMode::FastPassThrough {
+                ui.label(egui::RichText::new("Output Parquet").color(p.text_muted));
+                ui.horizontal_wrapped(|ui| {
+                    compression_controls(
+                        ui,
+                        "merge_comp",
+                        &mut app.merge_state.compression,
+                        &mut app.merge_state.zstd_level,
+                        &mut app.merge_state.row_group_rows,
+                    );
+                });
+                ui.end_row();
+            }
+
+            ui.label(egui::RichText::new("File output").color(p.text_muted));
+            ui.horizontal(|ui| {
+                let mut out_str = app
+                    .merge_state
+                    .output_path
+                    .as_ref()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_default();
+                ui.add(
+                    egui::TextEdit::singleline(&mut out_str)
+                        .desired_width(path_w)
+                        .interactive(false),
+                );
+                if ui.button("Salva come...").clicked()
+                    && let Some(picked) =
+                        app.pick_save_file("Salva Parquet unito", "merged.parquet", &["parquet"])
+                {
+                    app.merge_state.output_path = Some(picked);
+                }
+            });
+            ui.end_row();
         });
-    }
 
-    ui.horizontal(|ui| {
-        ui.label("File output:");
-        let mut out_str = app
-            .merge_state
-            .output_path
-            .as_ref()
-            .map(|p| p.display().to_string())
-            .unwrap_or_default();
-        ui.add(
-            egui::TextEdit::singleline(&mut out_str)
-                .desired_width(340.0)
-                .interactive(false),
-        );
-        if ui.button("Salva come...").clicked()
-            && let Some(picked) =
-                app.pick_save_file("Salva Parquet unito", "merged.parquet", &["parquet"])
-        {
-            app.merge_state.output_path = Some(picked);
-        }
-    });
-
+    ui.add_space(8.0);
     let busy = app.worker.has_active_job();
     let can_merge =
         !busy && app.merge_state.inputs.len() >= 2 && app.merge_state.output_path.is_some();
